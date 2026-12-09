@@ -331,6 +331,13 @@ a.stat:hover{background:#F6F9FD}
 #tip{position:fixed;left:0;top:0;pointer-events:none;background:#1B2733;color:#fff;font-size:14px;line-height:1.4;padding:8px 11px;border-radius:8px;opacity:0;transition:opacity .08s;z-index:100;max-width:260px;white-space:pre-line}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,16px);background:#1B2733;color:#fff;padding:13px 18px;border-radius:12px;font-size:16px;opacity:0;transition:opacity .18s,transform .18s;z-index:120;pointer-events:none;box-shadow:0 10px 30px rgba(20,32,45,.22)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+.lrow .lr-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit}
+.lrow .lr-main:hover .rt{color:var(--blue)}
+.lrow .btn{flex:none}
+.sheet-back{position:fixed;inset:0;background:rgba(20,32,45,.45);z-index:90;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#fff;border-radius:16px 16px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:520px;box-shadow:0 -6px 24px rgba(20,32,45,.18)}
+.sheet h2{margin:0 0 4px;font-size:20px}
+@media (min-width:700px){.sheet-back{align-items:center}.sheet{border-radius:16px}}
 .syncpill{position:fixed;right:16px;top:calc(14px + env(safe-area-inset-top));box-shadow:0 2px 8px rgba(20,32,45,.12);z-index:60;background:var(--warn-bg);color:#5b3a00;border:1px solid #F1D49A;border-radius:999px;padding:7px 14px;font-size:14px;max-width:calc(100% - 32px)}
 .linkbtn{background:none;border:0;padding:4px;font:inherit;color:var(--blue);cursor:pointer;text-decoration:underline}
 .older{display:flex;justify-content:center;margin:18px 0 6px}
@@ -1219,6 +1226,10 @@ function renderHome(){
       +startTile('#/t/a55b/new','map','A55 - Blockage','Blocked duct evidence')+startTile('#/t/a55/new','pole','N/A - Defective Pole','Defective pole evidence');
     const mine=Store.byType('ra').filter(x=>x.uid===ME.id&&x.data.date===tdy);
     blocks=`<section class="block"><h2>Before your risk assessments</h2>${bl.map(b=>`<a class="row" href="${b.done?'#/t/'+b.id:'#/t/'+b.id+'/new'}"><span class="row-ico">${ico(TYPES[b.id].icon)}</span><span class="rm"><span class="rt" style="display:block">${esc(b.label)}</span><span class="rs" style="display:block">${esc(b.sub)}</span></span>${b.done?badge('Done','good'):badge('Due','warn')}</a>`).join('')||'<p class="quiet">Nothing to do first.</p>'}</section>
+      <section class="block"><h2>Your latest checks</h2>${['vinsp','ladder','mewp'].filter(id=>canSee(TYPES[id])).map(id=>{ const t=TYPES[id], lab={vinsp:'Vehicle inspection',ladder:'Ladder check',mewp:'MEWP inspection'}[id];
+        const x=Store.byType(id).filter(y=>y.uid===ME.id).sort((a,b)=>(b.data.date||'').localeCompare(a.data.date||'')||(b.created||'').localeCompare(a.created||''))[0];
+        return x?`<div class="row lrow"><a class="lr-main" href="#/t/${id}/${x.id}"><span class="row-ico">${ico(t.icon)}</span><span class="rm"><span class="rt" style="display:block">${lab}</span><span class="rs" style="display:block">${esc(fmtDate(x.data.date))}, ${esc(x.ref)}</span></span>${x.data[t.status]==='No'?badge(id==='vinsp'?'Not roadworthy':'Not safe','bad'):''}</a><button type="button" class="btn small" data-pdf="${id}:${x.id}" aria-label="PDF of your latest ${lab.toLowerCase()}">${ico('file')}PDF</button></div>`
+          :`<a class="row" href="#/t/${id}/new"><span class="row-ico">${ico(t.icon)}</span><span class="rm"><span class="rt" style="display:block">${lab}</span><span class="rs" style="display:block">None yet</span></span></a>`; }).join('')}</section>
       <section class="block"><h2>Your risk assessments today</h2>${mine.length?mine.map(x=>homeRow(TYPES.ra,x,x.data.location_address||x.ref,`${esc(x.ref)}, ${esc(x.data.job_site_reference||'')}`,'')).join(''):'<p class="quiet">None yet today.</p>'}</section>${learnBlock}`;
   } else if(r==='supervisor'){
     starts=startTile('#/t/iqa/new','note','Install quality check','Check an engineer’s install','primary')+startTile('#/t/ist/new','digger','IST inspection','Poles and civils')+startTile('#/t/rac/new','shield','Risk assessment check','On-site check of an RA')+startTile('#/t/hsa/new','clipEdit','H&S site audit','Full site audit');
@@ -1899,7 +1910,7 @@ function renderForm(t,rec,params){
 function renderView(t,r){
   if(!canSee(t)||(!seesAll(t)&&r.uid!==ME.id)) return noAccess();
   setTitle(r.ref);
-  const actions=`${canEdit(r)?`<a class="btn" href="#/t/${t.id}/${r.id}/edit">${ico('edit')}Edit</a>`:''}<button class="btn" data-act="print">${ico('print')}Print</button>${A55_EXPORTS[t.id]?`<button class="btn primary" data-act="xlsx">${ico('download')}A55 spreadsheet</button>`:''}${t.id==='iqa'?`<button class="btn primary" data-act="qaxlsx">${ico('download')}Audit spreadsheet</button>`:''}${t.fields.some(f=>f.type==='ph'&&(r.data[f.key]||[]).length)?`<button class="btn" data-act="photos">${ico('download')}Download photos</button>`:''}${canDelete(r)?`<button class="btn danger" data-act="del">${ico('trash')}Delete</button>`:''}`;
+  const actions=`${canEdit(r)?`<a class="btn" href="#/t/${t.id}/${r.id}/edit">${ico('edit')}Edit</a>`:''}<button class="btn" data-act="print">${ico('print')}Print</button>${t.id!=='docs'?`<button class="btn" data-act="pdf">${ico('file')}PDF</button>`:''}${A55_EXPORTS[t.id]?`<button class="btn primary" data-act="xlsx">${ico('download')}A55 spreadsheet</button>`:''}${t.id==='iqa'?`<button class="btn primary" data-act="qaxlsx">${ico('download')}Audit spreadsheet</button>`:''}${t.fields.some(f=>f.type==='ph'&&(r.data[f.key]||[]).length)?`<button class="btn" data-act="photos">${ico('download')}Download photos</button>`:''}${canDelete(r)?`<button class="btn danger" data-act="del">${ico('trash')}Delete</button>`:''}`;
   let body='';
   t.fields.forEach(f=>{
     if(f.staff&&role()==='engineer') return;
@@ -1919,6 +1930,7 @@ function renderView(t,r){
   main.innerHTML=`<div class="page">${pageHead(t,esc(r.ref)+(r.sample?'<span class="tag">SAMPLE</span>':''),`${esc(t.name)}${stb?' &nbsp;'+stb:''}`,actions,crumbFor(t))}
    <div class="card"><div class="dl">${body}</div><div class="meta">Created ${fmtDT(r.created)}${r.createdBy?' by '+esc(r.createdBy):''}. Updated ${fmtDT(r.updated)}${r.updatedBy&&r.updatedBy!==r.createdBy?' by '+esc(r.updatedBy):''}.</div></div>${ack}</div>`;
   $('[data-act=print]',main).addEventListener('click',()=>window.print());
+  const pb=$('[data-act=pdf]',main); if(pb) pb.addEventListener('click',()=>makePDF(t,r,pb));
   const ab=$('[data-act=ack]',main); if(ab) ab.addEventListener('click',async()=>{ r.acks=Object.assign({},r.acks,{[ME.id]:new Date().toISOString()}); await Store.save(r); toast('Thanks, marked as read'); renderSide(); renderView(t,r); });
   const xb=$('[data-act=xlsx]',main); if(xb) xb.addEventListener('click',async()=>{ xb.disabled=true; try{ const blob=await buildA55Xlsx(r); download(a55FileName(r),blob); toast('A55 spreadsheet downloaded'); }catch(err){ console.error(err); toast('Couldn’t make the spreadsheet: '+err.message); } xb.disabled=false; });
   const qb=$('[data-act=qaxlsx]',main); if(qb) qb.addEventListener('click',async()=>{ qb.disabled=true; try{ download(qaFileName(r),await buildQaXlsx(r)); toast('Audit spreadsheet downloaded'); }catch(err){ console.error(err); toast('Couldn’t make the spreadsheet: '+err.message); } qb.disabled=false; });
@@ -2443,6 +2455,130 @@ Object.assign(Cloud,{
     this.booted=true; renderSide(); renderTabbar(); route();
   }
 });
+
+/* ================= PDF of a record (built in the browser, works offline) ================= */
+const HELVW={"Helvetica": [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584, 761, 556, 0, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 0, 611, 0, 0, 222, 222, 333, 333, 350, 556, 1000, 333, 1000, 500, 333, 944, 0, 500, 667, 278, 333, 556, 556, 556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737, 333, 400, 584, 333, 333, 333, 556, 537, 278, 333, 333, 365, 556, 834, 834, 834, 611, 667, 667, 667, 667, 667, 667, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278, 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611, 556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278, 556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500], "Helvetica-Bold": [278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584, 761, 556, 0, 278, 556, 500, 1000, 556, 556, 333, 1000, 667, 333, 1000, 0, 611, 0, 0, 278, 278, 500, 500, 350, 556, 1000, 333, 1000, 556, 333, 944, 0, 500, 667, 278, 333, 556, 556, 556, 556, 280, 556, 333, 737, 370, 556, 584, 333, 737, 333, 400, 584, 333, 333, 333, 611, 556, 278, 333, 333, 365, 556, 834, 834, 834, 611, 722, 722, 722, 722, 722, 722, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278, 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611, 556, 556, 556, 556, 556, 556, 889, 556, 556, 556, 556, 556, 278, 278, 278, 278, 611, 611, 611, 611, 611, 611, 611, 584, 611, 611, 611, 611, 611, 556, 611, 556]};
+const CP1252={0x20AC:0x80,0x201A:0x82,0x0192:0x83,0x201E:0x84,0x2026:0x85,0x2020:0x86,0x2021:0x87,0x02C6:0x88,0x2030:0x89,0x0160:0x8A,0x2039:0x8B,0x0152:0x8C,0x017D:0x8E,0x2018:0x91,0x2019:0x92,0x201C:0x93,0x201D:0x94,0x2022:0x95,0x2013:0x96,0x2014:0x97,0x02DC:0x98,0x2122:0x99,0x0161:0x9A,0x203A:0x9B,0x0153:0x9C,0x017E:0x9E,0x0178:0x9F};
+function winAnsi(str){ let o=''; for(const ch of String(str==null?'':str)){ const c=ch.codePointAt(0); let b=c<128?c:(c>=0xA0&&c<=0xFF)?c:CP1252[c]; if(b==null) b=63; if(b<32) b=32; o+=String.fromCharCode(b); } return o; }
+const FONTS={r:['F1','Helvetica'],b:['F2','Helvetica-Bold']};
+function tw(s,f,size){ const W=HELVW[FONTS[f][1]]; let w=0; for(let i=0;i<s.length;i++) w+=W[s.charCodeAt(i)-32]||556; return w*size/1000; }
+function wrapText(s,f,size,width){
+  const out=[]; String(s==null?'':s).split('\n').forEach(par=>{ const words=winAnsi(par).split(' '); let line='';
+    words.forEach(w=>{ const t=line?line+' '+w:w; if(tw(t,f,size)<=width){ line=t; return; } if(line) out.push(line);
+      while(tw(w,f,size)>width){ let k=w.length; while(k>1&&tw(w.slice(0,k),f,size)>width) k--; out.push(w.slice(0,k)); w=w.slice(k); } line=w; });
+    out.push(line); }); return out;
+}
+const pesc=s=>s.replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
+const PC={text:[.08,.13,.18],muted:[.35,.40,.47],line:[.86,.89,.92],blue:[.04,.36,.75],good:[.09,.44,.25],bad:[.71,.14,.09],warn:[.54,.33,0],head:[.94,.96,.98]};
+function jpegInfo(u8){ let i=2; while(i<u8.length){ if(u8[i]!==0xFF){ i++; continue; } const m=u8[i+1], len=(u8[i+2]<<8)|u8[i+3];
+    if((m>=0xC0&&m<=0xC3)||(m>=0xC5&&m<=0xC7)||(m>=0xC9&&m<=0xCB)||(m>=0xCD&&m<=0xCF)) return {h:(u8[i+5]<<8)|u8[i+6],w:(u8[i+7]<<8)|u8[i+8],c:u8[i+9]};
+    i+=2+len; } return null; }
+async function toJpeg(src){
+  if(typeof src==='string'&&src.startsWith('data:image/jpeg')){ const u8=dataUrlBytes(src), inf=jpegInfo(u8); if(inf&&inf.c===3) return {u8,w:inf.w,h:inf.h}; }
+  const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=()=>rej(new Error('Couldn’t read a photo')); i.src=src; });
+  const s=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)), c=document.createElement('canvas'); c.width=Math.max(1,Math.round(img.naturalWidth*s)); c.height=Math.max(1,Math.round(img.naturalHeight*s));
+  const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height);
+  return {u8:dataUrlBytes(c.toDataURL('image/jpeg',.85)),w:c.width,h:c.height};
+}
+class PDFDoc{
+  constructor(){ this.W=595.28; this.H=841.89; this.M=40; this.pages=[]; this.imgs=[]; this.newPage(); }
+  newPage(){ this.cur=[]; this.pages.push(this.cur); this.y=this.H-this.M; }
+  room(h){ if(this.y-h<this.M+26){ this.newPage(); return true; } return false; }
+  col(c){ return c.map(v=>v.toFixed(3)).join(' '); }
+  text(x,y,s,f='r',size=10,c=PC.text){ this.cur.push(`BT /${FONTS[f][0]} ${size} Tf ${this.col(c)} rg ${x.toFixed(2)} ${y.toFixed(2)} Td (${pesc(s)}) Tj ET`); }
+  rect(x,y,w,h,c){ this.cur.push(`${this.col(c)} rg ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`); }
+  hline(x1,x2,y,c=PC.line,wd=.6){ this.cur.push(`${this.col(c)} RG ${wd} w ${x1.toFixed(2)} ${y.toFixed(2)} m ${x2.toFixed(2)} ${y.toFixed(2)} l S`); }
+  addImage(j){ this.imgs.push(j); return this.imgs.length-1; }
+  image(i,x,y,w,h){ this.cur.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im${i} Do Q`); }
+  bytes(){
+    const parts=[], offs=[]; let len=0; const add=x=>{ const b=typeof x==='string'?Uint8Array.from(x,ch=>ch.charCodeAt(0)&255):x; parts.push(b); len+=b.length; };
+    const obj=(n,body,stream)=>{ offs[n]=len; add(`${n} 0 obj\n`); if(stream){ add(body.replace('%LEN%',stream.length)+'\nstream\n'); add(stream); add('\nendstream'); } else add(body); add('\nendobj\n'); };
+    add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    const nImg=this.imgs.length, first=5+nImg, kids=this.pages.map((_,i)=>`${first+i*2} 0 R`).join(' ');
+    obj(1,'<< /Type /Catalog /Pages 2 0 R >>'); obj(2,`<< /Type /Pages /Kids [${kids}] /Count ${this.pages.length} >>`);
+    obj(3,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'); obj(4,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    this.imgs.forEach((m,i)=>obj(5+i,`<< /Type /XObject /Subtype /Image /Width ${m.w} /Height ${m.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %LEN% >>`,m.u8));
+    const xo=this.imgs.map((_,i)=>`/Im${i} ${5+i} 0 R`).join(' ');
+    this.pages.forEach((ops,i)=>{ const n=first+i*2, content=Uint8Array.from(ops.join('\n'),ch=>ch.charCodeAt(0)&255);
+      obj(n,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.W} ${this.H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xo?` /XObject << ${xo} >>`:''} >> /Contents ${n+1} 0 R >>`);
+      obj(n+1,'<< /Length %LEN% >>',content); });
+    const count=first+this.pages.length*2, xref=len;
+    add(`xref\n0 ${count}\n0000000000 65535 f \n`); for(let i=1;i<count;i++) add(String(offs[i]).padStart(10,'0')+' 00000 n \n');
+    add(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+    const out=new Uint8Array(len); let o=0; parts.forEach(p=>{ out.set(p,o); o+=p.length; }); return out;
+  }
+}
+let PDF_LOGO=null;
+async function recordPDF(t,r){
+  if(Store.hydrate) await Store.hydrate(r);
+  const d=new PDFDoc(), M=d.M, W=d.W-2*M, d0=r.data||{}, photos=[];
+  const para=(s,f,size,c,x=M,width=W,gap=3)=>{ wrapText(s,f,size,width).forEach(l=>{ d.room(size+gap); d.y-=size; d.text(x,d.y,l,f,size,c); d.y-=gap; }); };
+  // header
+  try{ if(!PDF_LOGO) PDF_LOGO=await toJpeg(LOGO); const li=d.addImage(PDF_LOGO), h=40, w=h*PDF_LOGO.w/PDF_LOGO.h; d.image(li,M,d.y-h,w,h); }catch(e){ console.warn(e); }
+  d.text(d.W-M-tw(winAnsi(r.ref||''),'b',11),d.y-14,winAnsi(r.ref||''),'b',11,PC.text);
+  d.text(d.W-M-tw(winAnsi(Settings.division),'r',9),d.y-28,winAnsi(Settings.division),'r',9,PC.muted);
+  d.y-=58; d.hline(M,d.W-M,d.y,PC.blue,1.2); d.y-=8;
+  para(t.name.replace(/s$/,''),'b',18,PC.text,M,W,6);
+  para(`${r.createdBy||''}${r.created?', '+fmtDT(r.created):''}`,'r',10,PC.muted);
+  const st=t.status&&d0[t.status]; if(st){ const tn=tone(st); para(`${t.byKey[t.status].label.replace(/\?$/,'')}: ${st}`,'b',11,tn==='bad'?PC.bad:tn==='good'?PC.good:PC.text,M,W,4); }
+  d.y-=6;
+  const kv=(label,value,vc=PC.text)=>{ const lw=150, lines=wrapText(value===''||value==null?'-':value,'r',10,W-lw-8), h=Math.max(1,lines.length)*13+6;
+    if(d.room(h)){} d.hline(M,d.W-M,d.y,PC.line); d.y-=13; d.text(M,d.y,winAnsi(label).slice(0,60),'r',9,PC.muted);
+    lines.forEach((l,i)=>{ if(i) { if(d.room(13)){ } d.y-=13; } d.text(M+lw,d.y,l,'r',10,vc); }); d.y-=7; };
+  const section=s=>{ d.room(72); d.y-=12; d.text(M,d.y-13,winAnsi(s),'b',13,PC.text); d.y-=22; };
+  const qrow=(q,ans,tn,extra,comment)=>{ const aw=Math.max(60,tw(winAnsi(ans||'-'),'b',10)+(extra?tw(winAnsi(extra),'r',9)+8:0)+4), lines=wrapText(q,'r',10,W-aw-14), cl=comment?wrapText(comment,'r',9,W-aw-14):[];
+    const h=lines.length*13+cl.length*12+8; d.room(h); d.hline(M,d.W-M,d.y,PC.line); d.y-=13;
+    const ac=tn==='bad'?PC.bad:tn==='good'?PC.good:tn==='warn'?PC.warn:PC.text; const ansW=tw(winAnsi(ans||'-'),'b',10);
+    d.text(d.W-M-ansW,d.y,winAnsi(ans||'-'),'b',10,ans?ac:PC.muted); if(extra) d.text(d.W-M-ansW-8-tw(winAnsi(extra),'r',9),d.y,winAnsi(extra),'r',9,PC.bad);
+    lines.forEach((l,i)=>{ if(i) d.y-=13; d.text(M,d.y,l,'r',10,PC.text); }); cl.forEach(l=>{ d.y-=12; d.text(M+10,d.y,l,'r',9,tn==='bad'?PC.bad:PC.muted); }); d.y-=7; };
+  const addPhotos=(list,cap)=>(list||[]).forEach((src,i,a)=>{ if(typeof src==='string'&&src.startsWith('data:image')) photos.push({src,cap:a.length>1?`${cap} (${i+1})`:cap}); });
+  for(const f of t.fields){
+    if(f.staff&&role()==='engineer') continue;
+    if(f.when&&![].concat(f.when[1]).includes(d0[f.when[0]])) continue;
+    if(f.type==='h'){ section(f.label); continue; }
+    const v=d0[f.key];
+    if(f.type==='ph'){ if((v||[]).length){ kv(f.label,`${plural(v.length,'photo')}, shown at the end`); addPhotos(v,f.label); } else kv(f.label,'None'); continue; }
+    if(f.type==='ck'){ if(!t.fields.some(x=>x.type==='h'&&x.label===f.label)) section(f.label); (v||[]).forEach(x=>qrow(x.i,x.r==='pass'?'Pass':x.r==='fail'?'Fail':x.r==='na'?'N/A':'',x.r==='pass'?'good':x.r==='fail'?'bad':'neutral','',x.c)); continue; }
+    if(f.type==='audit'){ const spec=AUDITS[f.spec]; if(!v||!v.units) continue;
+      v.units.forEach((u,i)=>{ if(spec.unit){ d.room(30); d.y-=6; d.text(M,d.y-11,winAnsi(`${ORD_N[i]} ${spec.unit}${i===0&&spec.firstLabel?' ('+spec.firstLabel+')':''}`),'b',11,PC.text); d.y-=18; }
+        unitQs(spec,i).forEach(q=>{ if(q.show&&(u[q.show[0]]||{}).a!==q.show[1]) return; const x=u[q.k]||{}; qrow(q.t,x.a,qState(q,x.a),x.p?`Priority ${x.p}`:'',x.c); addPhotos(x.ph,`${spec.unit?ORD_N[i]+' '+spec.unit+': ':''}${q.t}`); }); });
+      continue; }
+    if(f.type==='poles'){ (v||[]).forEach((p,i)=>{ kv(`Pole ${i+1}`,[p.pole_number,p.height&&'Height '+p.height,p.plumb&&'Plumb: '+p.plumb,p.compacted&&'Compacted: '+p.compacted,p.stable&&'Stable: '+p.stable].filter(Boolean).join(', '));
+      [['number_photos','pole number'],['plumb_photos','plumb'],['compaction_photos','tape against birthmark'],['newton_photos','newton meter test']].forEach(([k,l])=>addPhotos(p[k],`Pole ${i+1} ${l}`)); }); continue; }
+    if(f.type==='sig'){ if(v){ try{ const j=await toJpeg(v), ii=d.addImage(j), h=50, w=Math.min(200,h*j.w/j.h); d.room(h+20); d.hline(M,d.W-M,d.y,PC.line); d.y-=13; d.text(M,d.y,winAnsi(f.label),'r',9,PC.muted); d.image(ii,M+150,d.y-h+10,w,h); d.y-=h; }catch(e){ kv(f.label,'Signed'); } } else kv(f.label,''); continue; }
+    if(f.type==='f'){ kv(f.label,(v||[]).map(x=>x.name).join(', ')); continue; }
+    kv(f.label,toText(f,v),f.type==='s'&&v&&tone(v)==='bad'?PC.bad:PC.text);
+  }
+  if(photos.length){
+    if(d.y<d.M+300) d.newPage(); section('Photos');
+    const cw=(W-14)/2, maxH=210; let colI=0, rowH=0, rowTop=d.y;
+    for(const p of photos){ let j; try{ j=await toJpeg(p.src); }catch(e){ continue; }
+      const s=Math.min(cw/j.w,maxH/j.h), w=j.w*s, h=j.h*s, cap=wrapText(p.cap,'r',8.5,cw), ch=cap.length*11+6;
+      if(colI===0){ d.room(maxH+44); rowTop=d.y; rowH=0; }
+      const x=M+colI*(cw+14), ii=d.addImage(j); d.image(ii,x,rowTop-h,w,h); cap.forEach((l,k)=>d.text(x,rowTop-h-11-k*11,l,'r',8.5,PC.muted));
+      rowH=Math.max(rowH,h+ch+10); colI++; if(colI===2){ colI=0; d.y=rowTop-rowH; } }
+    if(colI===1) d.y=rowTop-rowH;
+  }
+  const n=d.pages.length; d.pages.forEach((ops,i)=>{ const s=winAnsi(`Electricityworx EW App, ${r.ref||''}, page ${i+1} of ${n}`); ops.push(`BT /F1 8 Tf ${d.col(PC.muted)} rg ${((d.W-tw(s,'r',8))/2).toFixed(2)} 22 Td (${pesc(s)}) Tj ET`); });
+  return d.bytes();
+}
+function pdfName(t,r){ return fileSafe(`${t.name.replace(/s$/,'')} ${r.ref||''} ${fmtDate(r.data&&r.data[t.dateKey]||'').replace(/\//g,'-')}`)+'.pdf'; }
+function closeSheet(){ const s=$('#sheet'); if(s){ if(s._url) setTimeout(()=>URL.revokeObjectURL(s._url),60000); s.remove(); } }
+async function makePDF(t,r,btn){
+  if(btn) btn.disabled=true; toast('Making the PDF…');
+  try{
+    const bytes=await recordPDF(t,r), name=pdfName(t,r), file=new File([bytes],name,{type:'application/pdf'}), url=URL.createObjectURL(file);
+    const share=!!(navigator.canShare&&navigator.canShare({files:[file]}));
+    closeSheet(); document.body.insertAdjacentHTML('beforeend',`<div id="sheet" class="sheet-back"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><h2 id="sheet-h">PDF ready</h2><p class="hint" style="margin:0 0 16px;overflow-wrap:anywhere">${esc(name)}</p><div class="btnrow"><a class="btn primary" href="${url}" target="_blank" rel="noopener">${ico('file')}Open PDF</a>${share?`<button type="button" class="btn" data-share>${ico('send')}Share</button>`:`<a class="btn" href="${url}" download="${esc(name)}">${ico('download')}Download</a>`}<button type="button" class="btn" data-close>Close</button></div></div></div>`);
+    const sh=$('#sheet'); sh._url=url; $('#toast').classList.remove('show');
+    sh.addEventListener('click',async e=>{ if(e.target===sh||e.target.closest('[data-close]')) closeSheet();
+      if(e.target.closest('[data-share]')){ try{ await navigator.share({files:[file],title:name}); }catch(err){ if(err&&err.name!=='AbortError') toast('Couldn’t share it: '+err.message); } } });
+    $('.btn.primary',sh).focus();
+  }catch(err){ console.error(err); toast('Couldn’t make the PDF: '+(err&&err.message||err)); }
+  if(btn) btn.disabled=false;
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&$('#sheet')) closeSheet(); });
+document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-pdf]'); if(!b) return; e.preventDefault(); const [tid,id]=b.dataset.pdf.split(':'), r=Store.get(id); if(r&&TYPES[tid]) makePDF(TYPES[tid],r,b); });
 
 function route(soft){
   const h=location.hash||'#/'; const [path,qs]=h.slice(1).split('?'); const p=path.split('/').filter(Boolean); const params=new URLSearchParams(qs||'');
