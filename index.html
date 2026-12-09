@@ -240,8 +240,11 @@ button.file:hover{border-color:var(--blue)}
 .ext-Word{background:#E3EEFB;color:#0B4FA6}
 .ext-Excel{background:#E1F3E8;color:#17663A}
 .ext-PowerPoint{background:#FFE9DC;color:#A3410F}
+.folder-foot{display:flex;justify-content:flex-end;padding:4px 14px 12px}
+.dmore.ddel:hover{color:var(--bad)}
 .dmore{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:var(--muted)}
 .dmore:hover{background:var(--surface);color:var(--blue)}
+button.dmore{background:none;border:0;cursor:pointer;font:inherit}
 .dmore .ico{width:18px;height:18px}
 @media (prefers-reduced-motion:reduce){.folder summary>.chev{transition:none}}
 .sigwrap{position:relative}
@@ -1056,7 +1059,7 @@ const CloudStore={
     before.forEach(b=>{ if(!after.has(b)) FB.get('blobs/'+b).then(m=>{ if(m) blobDel(b,m.n); }).catch(()=>{}); });
   },
   async saveMany(list){ for(const r of list) await this.save(r); },
-  async remove(id){ const r=this.get(id); this.recs=this.recs.filter(x=>x.id!==id); Cloud.members.delete(id); await Cloud.write(FB.del('records/'+id),'the delete');
+  async remove(id){ const r=this.get(id); this.recs=this.recs.filter(x=>x.id!==id); Cloud.members.delete(id); Cloud.write(FB.del('records/'+id),'the delete');
     if(r) markersIn(r._raw||r.data).forEach(b=>FB.get('blobs/'+b).then(m=>{ if(m) blobDel(b,m.n); }).catch(()=>{})); },
   async removeWhere(fn){ const gone=this.recs.filter(fn); for(const r of gone) await this.remove(r.id); return gone.length; },
   async clear(){},
@@ -1366,35 +1369,57 @@ async function bulkUpload(files){
   const items=files.map(f=>({folderParts:(f.webkitRelativePath||'').split('/').slice(0,-1),name:f.name,size:f.size,crc:null,getBlob:async()=>f.type?f:f.slice(0,f.size,mimeOf(f.name))}));
   const r=await addDocFiles(items); if(!r.stopped) toast(docSummary(r)); renderList(TYPES.docs);
 }
+const DOCS_UI={open:new Set(),q:''};
+async function deleteDocFile(r,i){
+  const files=(r.data.files||[]).slice(), x=files[i];
+  if(files.length>1){ files.splice(i,1); r.data.files=files; r.updatedBy=ME.data.name; await Store.save(r); }
+  else await Store.remove(r.id);
+  return x;
+}
+async function deleteDocFolder(k){
+  const list=visible(TYPES.docs).filter(r=>{ const f=r.data.folder||'Other documents'; return f===k||f.startsWith(k+' / '); });
+  let i=0; for(const r of list){ i++; docProgress(`Deleting ${i} of ${list.length}…`); await Store.remove(r.id); }
+  docProgress(''); return list.length;
+}
 function renderDocs(t){
   setTitle(t.name);
-  const recs=visible(t), groups=new Map();
+  const recs=visible(t), groups=new Map(), mg=isMgmt();
   recs.forEach(r=>{ const k=r.data.folder||'Other documents'; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(r); });
   const ord=k=>Math.min(...groups.get(k).map(r=>r.data.order==null?999:r.data.order));
   const keys=[...groups.keys()].sort((a,b)=>ord(a)-ord(b)||a.localeCompare(b));
-  const up=isMgmt()?`<label class="btn primary" style="position:relative">${ico('upload')}Upload a zip<input type="file" accept=".zip,application/zip,application/x-zip-compressed" data-zip style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%"></label><label class="btn" style="position:relative">${ico('clip')}Upload files<input type="file" multiple data-bulk style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%"></label>`:'';
-  const actions=`${up}${isMgmt()?`<a class="btn" href="#/t/docs/new">${ico('plus')}New</a>`:''}`;
-  const row=(r,x)=>{ const e=extOf(x.name), title=(r.data.files||[]).length>1?x.name:(r.data.title||x.name);
-    return `<li data-q="${esc((title+' '+x.name+' '+(r.data.notes||'')).toLowerCase())}"><button type="button" class="doc" data-fopen="${fileKey(x)}"><span class="ext ext-${esc(KIND[e]||'File')}">${esc((e||'file').toUpperCase().slice(0,4))}</span><span class="dn">${esc(title)}<small>${esc(KIND[e]||'File')}${x.size?', '+fmtSize(x.size):''}${x.data?'':', not on this device'}</small></span></button>${isMgmt()?`<a class="dmore" href="#/t/docs/${r.id}" aria-label="Details for ${esc(title)}">${ico('edit')}</a>`:''}</li>`; };
+  const up=mg?`<label class="btn primary" style="position:relative">${ico('upload')}Upload a zip<input type="file" accept=".zip,application/zip,application/x-zip-compressed" data-zip style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%"></label><label class="btn" style="position:relative">${ico('clip')}Upload files<input type="file" multiple data-bulk style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%"></label>`:'';
+  const actions=`${up}${mg?`<a class="btn" href="#/t/docs/new">${ico('plus')}New</a>`:''}`;
+  const row=(r,x,i)=>{ const e=extOf(x.name), title=(r.data.files||[]).length>1?x.name:(r.data.title||x.name);
+    return `<li data-q="${esc((title+' '+x.name+' '+(r.data.notes||'')).toLowerCase())}"><button type="button" class="doc" data-fopen="${fileKey(x)}"><span class="ext ext-${esc(KIND[e]||'File')}">${esc((e||'file').toUpperCase().slice(0,4))}</span><span class="dn">${esc(title)}<small>${esc(KIND[e]||'File')}${x.size?', '+fmtSize(x.size):''}${x.data?'':', not on this device'}</small></span></button>${mg?`<a class="dmore" href="#/t/docs/${r.id}" aria-label="Edit ${esc(title)}" title="Edit">${ico('edit')}</a><button type="button" class="dmore ddel" data-deldoc="${r.id}" data-i="${i}" aria-label="Delete ${esc(title)}" title="Delete">${ico('trash')}</button>`:''}</li>`; };
   const sub=recs.length?`${plural(recs.length,'document')} in ${plural(keys.length,'folder')}`:'';
   main.innerHTML=`<div class="page">${pageHead(t,esc(t.name),sub,actions,'')}
    <p class="docprog" id="docprog" role="status" aria-live="polite" hidden></p>
-   ${recs.length?`<div class="toolbar"><label class="search">${ico('search')}<input type="search" placeholder="Search the safety folder" aria-label="Search the safety folder"></label></div>
+   ${recs.length?`<div class="toolbar"><label class="search">${ico('search')}<input type="search" placeholder="Search the safety folder" aria-label="Search the safety folder" value="${esc(DOCS_UI.q)}"></label></div>
    <div class="folders">${keys.map(k=>{ const list=groups.get(k).slice().sort((a,b)=>(a.data.title||'').localeCompare(b.data.title||'',undefined,{numeric:true}));
      const n=list.reduce((s,r)=>s+Math.max(1,(r.data.files||[]).length),0);
-     return `<details class="folder"><summary>${ico('folder')}<span class="fn">${esc(k)}</span><span class="fc">${n}</span>${ico('chevron','chev')}</summary><ul class="doclist">${list.map(r=>(r.data.files||[]).map(x=>row(r,x)).join('')).join('')}</ul></details>`; }).join('')}</div>
+     return `<details class="folder" data-k="${esc(k)}"${DOCS_UI.open.has(k)?' open':''}><summary>${ico('folder')}<span class="fn">${esc(k)}</span><span class="fc">${n}</span>${ico('chevron','chev')}</summary><ul class="doclist">${list.map(r=>(r.data.files||[]).map((x,i)=>row(r,x,i)).join('')).join('')}</ul>${mg?`<div class="folder-foot"><button type="button" class="btn small danger" data-delfolder="${esc(k)}">${ico('trash')}Delete folder</button></div>`:''}</details>`; }).join('')}</div>
    <div class="empty" id="nomatch" hidden><h2>No documents match</h2><p>Try a different word.</p></div>`
-   :`<div class="empty">${ico('folder')}<h2>The safety folder is empty</h2><p>${isMgmt()?'Upload the safety folder as a zip and it’s filed into folders automatically.':'Documents from the office will appear here.'}</p>${up?`<div class="btnrow" style="justify-content:center">${up}</div>`:''}</div>`}</div>`;
+   :`<div class="empty">${ico('folder')}<h2>The safety folder is empty</h2><p>${mg?'Upload the safety folder as a zip and it’s filed into folders automatically.':'Documents from the office will appear here.'}</p>${up?`<div class="btnrow" style="justify-content:center">${up}</div>`:''}</div>`}</div>`;
   $$('[data-zip]',main).forEach(inp=>inp.addEventListener('change',e=>{ const f=e.target.files[0]; if(f) importZip(f); }));
   $$('[data-bulk]',main).forEach(inp=>inp.addEventListener('change',e=>bulkUpload(e.target.files)));
+  $$('.folder',main).forEach(d=>d.addEventListener('toggle',()=>{ if($('input[type=search]',main)&&$('input[type=search]',main).value.trim()) return; d.open?DOCS_UI.open.add(d.dataset.k):DOCS_UI.open.delete(d.dataset.k); }));
+  if(mg){
+    $$('[data-deldoc]',main).forEach(b=>b.addEventListener('click',async()=>{ const r=Store.get(b.dataset.deldoc); if(!r) return; const i=+b.dataset.i, x=(r.data.files||[])[i]||{};
+      if(!confirm(`Delete “${(r.data.files||[]).length>1?x.name:(r.data.title||x.name)}”? Everyone loses access to it and it can’t be undone.`)) return;
+      b.disabled=true; await deleteDocFile(r,i); toast(`Deleted ${x.name||'the document'}`); renderDocs(t); }));
+    $$('[data-delfolder]',main).forEach(b=>b.addEventListener('click',async()=>{ const k=b.dataset.delfolder;
+      const n=visible(t).filter(r=>{ const f=r.data.folder||'Other documents'; return f===k||f.startsWith(k+' / '); }).length, subs=keys.filter(x=>x.startsWith(k+' / ')).length;
+      if(!confirm(`Delete the folder “${k}”${subs?` and ${plural(subs,'folder')} inside it`:''}? That’s ${plural(n,'document')}. Everyone loses access to them and it can’t be undone.`)) return;
+      b.disabled=true; const c=await deleteDocFolder(k); DOCS_UI.open.delete(k); toast(`Deleted ${k} (${plural(c,'document')})`); renderDocs(t); }));
+  }
   const q=$('input[type=search]',main); if(!q) return;
-  q.addEventListener('input',()=>{ const v=q.value.trim().toLowerCase(); let any=false;
+  const apply=()=>{ const v=q.value.trim().toLowerCase(); DOCS_UI.q=q.value; let any=false;
     $$('.folder',main).forEach(d=>{ const fhit=v&&$('.fn',d).textContent.toLowerCase().includes(v); let hit=0;
       $$('li',d).forEach(li=>{ const ok=!v||fhit||li.dataset.q.includes(v); li.hidden=!ok; if(ok) hit++; });
-      d.hidden=!!v&&!hit; if(v) d.open=hit>0; if(hit) any=true; });
-    $('#nomatch').hidden=!v||any; if(!v) $$('.folder',main).forEach(d=>d.open=false); });
+      d.hidden=!!v&&!hit; if(v) d.open=hit>0; else d.open=DOCS_UI.open.has(d.dataset.k); if(hit) any=true; });
+    $('#nomatch').hidden=!v||any; };
+  q.addEventListener('input',apply); if(DOCS_UI.q) apply();
 }
-
 /* ================= form ================= */
 const W={};
 function defaults(t){
