@@ -369,6 +369,17 @@ input[type=password]:focus,input[type=month]:focus{border-color:var(--blue);outl
 .fld.err .civ-rows select,.fld.err .civ-rows input{border-color:var(--bad)}
 .ralist{margin:8px 0 0;padding-left:20px;font-size:15.5px}
 .ralist li{margin:2px 0}
+.sugg{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--surface)}
+.sg-head{margin:0 0 8px;font-size:14.5px;color:var(--muted)}
+.sg-none{margin:0 0 8px;font-size:14.5px;color:var(--muted)}
+.sg-group{margin-top:10px}
+.sg-h{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+.sg-list{display:flex;flex-wrap:wrap;gap:8px}
+.sg{display:inline-flex;align-items:flex-start;gap:6px;text-align:left;border:1px solid var(--field);background:#fff;color:var(--text);border-radius:10px;padding:9px 12px;font:inherit;font-size:15px;line-height:1.3;min-height:44px;cursor:pointer;max-width:100%}
+button.sg:hover{border-color:var(--blue);color:var(--blue)}
+.sg .ico{width:16px;height:16px;flex:none;margin-top:2px;color:var(--blue)}
+.sg.done{background:var(--good-bg);border-color:transparent;color:var(--good);cursor:default}
+.sg.done .ico{color:var(--good)}
 .rachk{min-height:24px}
 /* quality audit */
 .unit-count{max-width:180px}
@@ -702,7 +713,27 @@ const A55B_FIELDS=[
   X('ph|Location map',{hint:'Openreach map with the blockage marked X and the chamber circled.'}),
   F('s|Status|Evidence collected;Submitted to Openreach;Accepted;Rejected;Cleared')
 ];
-const RA_FIELDS=[DATE,Object.assign({},JOB,{req:true,hint:'Supervisors use this to check the job has a risk assessment.'}),LOCR,'t|Activity / task*','m|Hazards present|Working at height;Live underground services;Overhead power lines;Traffic & road works;Excavations;Confined space;Manual handling;Hand-arm vibration;Noise;Dust / silica;Weather;Members of the public;Lone working;Ladders;MEWP;Hot works','ta|Control measures*','m|PPE required|Hard hat;Hi-vis;Safety boots;Gloves;Eye protection;Ear defenders;Harness;RPE / face mask','risk|Risk rating after controls','ta|Crew members briefed','sig|Signature'];
+// Suggested control measures for each hazard on the risk assessment
+const CONTROL_SUGGESTIONS={
+  'Working at height':['Pre-climb check done and pole tested before climbing','Harness and lanyard checked before use and clipped on at all times','Exclusion zone set up below the work area','Tools tied on to stop dropped objects'],
+  'Live underground services':['Service plans checked on site before digging','CAT and Genny used to find and mark services before digging','Hand dig trial holes near marked services, no mechanical digging within 500mm','Exposed services supported and protected'],
+  'Overhead power lines':['Overhead lines identified and safe clearance distances checked before work','No ladders, poles, cables or plant to come within the safe distance of power lines','Banksman used when plant is working near overhead lines','Network operator contacted if work needs to be closer than the safe distance'],
+  'Traffic & road works':['Signs, lighting and guarding set out to the Safety at Street Works code of practice','Traffic management or permit in place where needed','Hi-vis worn at all times','Vehicle parked safely with beacons on'],
+  'Excavations':['Excavation fenced off with barriers','Spoil kept back from the edge of the excavation','Sides supported or battered back where there’s a risk of collapse','Safe way in and out of the excavation','Excavation covered or backfilled before leaving site'],
+  'Confined space':['Only confined space trained operatives to enter','Gas monitor used to test the air before and during entry','Chamber ventilated before entry','Top man in attendance with a rescue plan and equipment'],
+  'Manual handling':['Lid lifters used for chamber and footway box lids','Two-person lift for heavy or awkward items','Loads checked before lifting, correct lifting technique used','Cable drums moved with drum trailer or stands'],
+  'Hand-arm vibration':['Low-vibration tools used and kept well maintained','Tool use kept within daily exposure limits','Regular breaks and swapping tasks between the crew'],
+  'Noise':['Ear defenders worn when using noisy tools','Noisy work kept as short as possible near homes'],
+  'Dust / silica':['Water suppression or on-tool extraction used when cutting or drilling','FFP3 mask worn (face-fit tested)','Dust cleaned up with a vacuum, not dry sweeping'],
+  'Weather':['Work at height stopped in high winds or lightning','Weather checked before and during the job','Suitable clothing for the conditions, drinking water available'],
+  'Members of the public':['Work area fenced off with barriers','Safe walking route kept open, including for wheelchairs and buggies','Customer told about the work before starting','Site left safe and tidy if unattended'],
+  'Lone working':['Supervisor told where you are and when you expect to finish','Regular check-in calls agreed','Phone charged and signal checked before starting'],
+  'Ladders':['Ladder inspected before use','Ladder footed or tied at the right angle (1 out for every 4 up)','Three points of contact kept while climbing'],
+  'MEWP':['Daily MEWP inspection completed before use','Operator holds a valid IPAF licence','Ground checked and outriggers set on spreader pads','Harness worn and clipped to the basket anchor point'],
+  'Hot works':['Fire extinguisher at hand','Area checked for anything flammable before starting','Area checked again after work has finished']
+};
+const CONTROL_GENERAL=['Crew briefed on this risk assessment before starting','Correct PPE worn','First aid kit and fire extinguisher in the van'];
+const RA_FIELDS=[DATE,Object.assign({},JOB,{req:true,hint:'Supervisors use this to check the job has a risk assessment.'}),LOCR,'t|Activity / task*','m|Hazards present|Working at height;Live underground services;Overhead power lines;Traffic & road works;Excavations;Confined space;Manual handling;Hand-arm vibration;Noise;Dust / silica;Weather;Members of the public;Lone working;Ladders;MEWP;Hot works',Object.assign(F('ta|Control measures*'),{suggest:'hazards_present'}),'m|PPE required|Hard hat;Hi-vis;Safety boots;Gloves;Eye protection;Ear defenders;Harness;RPE / face mask','risk|Risk rating after controls','ta|Crew members briefed','sig|Signature'];
 const ST_CODES=['ST005 - Private Civils Containment','ST006 - Private Civils Soft','ST014 - Soft Verge Civils','ST015 - Footway Civils','ST016 - Carriageway Civils','ST017 - TRR','ST024 - Pole Dig','ST026 - Core into chamber (Concrete)','ST026 - Core into chamber (Composite)'];
 const CIVILS_WHEN=['inspection_type',['Civils','Poles and Civils']];
 const IST_FIELDS=[
@@ -1393,7 +1424,7 @@ function fieldHTML(f,v,t){
     case 'email': c=`<input type="email" id="${id}" name="${f.key}" value="${esc(val)}" autocapitalize="off">`; break;
     case 'url': c=`<input type="url" id="${id}" name="${f.key}" value="${esc(val)}" placeholder="https://" autocapitalize="off">`; break;
     case 'n': c=`<input type="number" id="${id}" name="${f.key}" value="${esc(val)}" inputmode="decimal" step="any">`; break;
-    case 'ta': c=`<textarea id="${id}" name="${f.key}" rows="${f.draft?6:3}">${esc(val)}</textarea>${f.draft?`<button type="button" class="btn small" data-draft="${f.key}" style="margin-top:8px">${ico('edit')}Write it for me</button>`:''}`; break;
+    case 'ta': c=`<textarea id="${id}" name="${f.key}" rows="${f.draft||f.suggest?6:3}">${esc(val)}</textarea>${f.suggest?`<div class="sugg" data-sugg="${f.key}" data-from="${f.suggest}"></div>`:''}${f.draft?`<button type="button" class="btn small" data-draft="${f.key}" style="margin-top:8px">${ico('edit')}Write it for me</button>`:''}`; break;
     case 'd': c=`<input type="date" id="${id}" name="${f.key}" value="${esc(val)}">`; break;
     case 'tm': c=`<input type="time" id="${id}" name="${f.key}" value="${esc(val)}">`; break;
     case 's': c=`<select id="${id}" name="${f.key}"><option value="">Select…</option>${f.opts.map(o=>`<option${o===val?' selected':''}>${esc(o)}</option>`).join('')}</select>`; break;
@@ -1702,6 +1733,13 @@ function civilsWidget(wrap,initial){
   });
   return {get, validate(){ const v=get(); if(!v.length||v.some(x=>!x.code||!(parseFloat(x.qty)>0)||(/Concrete/.test(x.code)&&!x.flush))){ wrap.classList.add('err'); return wrap; } return null; }};
 }
+function drawSuggestions(el,hazards,text){
+  const have=t=>text.toLowerCase().includes(t.toLowerCase());
+  const btn=t=>have(t)?`<span class="sg done">${ico('check2')}<span>${esc(t)}</span></span>`:`<button type="button" class="sg" data-sg="${esc(t)}">${ico('plus')}<span>${esc(t)}</span></button>`;
+  const groups=(hazards||[]).filter(h=>CONTROL_SUGGESTIONS[h]).map(h=>[h,CONTROL_SUGGESTIONS[h]]).concat([['Every job',CONTROL_GENERAL]]);
+  const html=`<p class="sg-head">Suggestions${hazards&&hazards.length?' for the hazards you picked':''}. Tap one to add it, then make it fit this site.</p>${(hazards||[]).length?'':'<p class="sg-none">Pick the hazards above to see suggestions for them.</p>'}${groups.map(([h,list])=>`<div class="sg-group"><span class="sg-h">${esc(h)}</span><div class="sg-list">${list.map(btn).join('')}</div></div>`).join('')}`;
+  if(el._html!==html){ el._html=html; el.innerHTML=html; }
+}
 function collect(form,t){
   const out={};
   for(const f of t.fields){
@@ -1755,6 +1793,7 @@ function renderForm(t,rec,params){
     $$('[data-when]',form).forEach(w=>{ const ctl=form.querySelector(`[data-key="${w.dataset.when}"]`); let v=''; if(ctl&&!ctl.hidden){ v=ctl.querySelector('input[type=radio]')?((ctl.querySelector('input:checked')||{}).value||''):((ctl.querySelector('select,input')||{}).value||''); } w.hidden=!w.dataset.whenV.split('|').includes(v); });
     const cur=collect(form,t);
     $$('[data-calc]',form).forEach(el=>{ el.textContent=cur[el.dataset.calc]||'—'; });
+    $$('[data-sugg]',form).forEach(el=>drawSuggestions(el,cur[el.dataset.from]||[],cur[el.dataset.sugg]||''));
     t.fields.filter(f=>f.type==='risk').forEach(f=>{ const w=form.querySelector(`[data-key="${f.key}"]`); if(!w) return; const r=riskOf(cur[f.key]); $('.out',w).innerHTML=r?badge(`Score ${r.score}, ${r.band}`,r.tone):'<span class="hint">Score shows here</span>'; });
     $$('.ck-row',form).forEach(row=>{ const c=row.querySelector('input[type=radio]:checked'); row.classList.toggle('is-fail',!!c&&c.value==='fail'); });
     const rc=$('.rachk',form); if(rc){ const ord=String((form.querySelector('[name=job_site_reference]')||{}).value||'').trim().toUpperCase();
@@ -1764,6 +1803,7 @@ function renderForm(t,rec,params){
   form.addEventListener('input',e=>{clearErr(e);refresh();}); form.addEventListener('change',e=>{clearErr(e);refresh();}); refresh();
   form.addEventListener('click',e=>{
     const ap=e.target.closest('[data-allpass]'); if(ap){ $$('.ck-row',ap.closest('.fld')).forEach(row=>{ const p=row.querySelector('input[value=pass]'); const c=row.querySelector('input:checked'); if(!c) p.checked=true; }); refresh(); }
+    const sg=e.target.closest('[data-sg]'); if(sg){ const ta=form.querySelector(`[name="${sg.closest('[data-sugg]').dataset.sugg}"]`); const v=ta.value.replace(/\s+$/,''); ta.value=(v?v+'\n':'')+sg.dataset.sg; ta.dispatchEvent(new Event('input',{bubbles:true})); return; }
     const dr=e.target.closest('[data-draft]'); if(dr){ const ta=form.querySelector(`[name="${dr.dataset.draft}"]`); if(ta.value.trim()&&!confirm('Replace what’s already written?')) return; ta.value=draftNarrative(collect(form,t)); ta.dispatchEvent(new Event('input',{bubbles:true})); ta.focus(); }
     const al=e.target.closest('[data-addline]'); if(al){ al.insertAdjacentHTML('beforebegin',lineRow({item:'',qty:'',unit:''})); al.previousElementSibling.querySelector('input').focus(); }
     const rl=e.target.closest('[data-rmline]'); if(rl){ const ls=rl.closest('.lines'); if($$('.line',ls).length>1) rl.closest('.line').remove(); else $$('input',rl.closest('.line')).forEach(i=>i.value=''); }
