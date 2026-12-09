@@ -10,7 +10,7 @@ service cloud.firestore {
     function staff() { return active() && me().role in ['management', 'supervisor']; }
     function shared(t) { return t in ['docs', 'learn']; }
     function canCreate(t) {
-      return t in ['ra', 'a55b', 'a55', 'vinsp']
+      return t in ['ra', 'a55b', 'a55', 'vinsp', 'ladder']
         || (t == 'mewp' && (me().role == 'management' || me().get('mewp', false) == true))
         || (t in ['iqa', 'ist', 'rac', 'hsa'] && staff())
         || (shared(t) && mgmt());
