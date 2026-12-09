@@ -157,6 +157,7 @@ h1,h2,h3{font-weight:600;letter-spacing:-.005em}
 .badge.neutral{color:var(--neutral);background:var(--neutral-bg)}
 .empty{background:#fff;border:1px solid var(--line);border-radius:16px;padding:48px 20px;text-align:center;color:var(--muted)}
 .empty .ico{width:40px;height:40px;color:var(--blue);margin-bottom:8px;stroke-width:1.5}
+.empty .btn .ico{width:20px;height:20px;color:currentColor;margin:0;stroke-width:2}
 .empty h2{color:var(--text);font-size:21px;margin:0 0 6px}
 .empty p{margin:0 0 18px}
 
@@ -325,6 +326,10 @@ a.stat:hover{background:#F6F9FD}
 #tip{position:fixed;left:0;top:0;pointer-events:none;background:#1B2733;color:#fff;font-size:14px;line-height:1.4;padding:8px 11px;border-radius:8px;opacity:0;transition:opacity .08s;z-index:100;max-width:260px;white-space:pre-line}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,16px);background:#1B2733;color:#fff;padding:13px 18px;border-radius:12px;font-size:16px;opacity:0;transition:opacity .18s,transform .18s;z-index:120;pointer-events:none;box-shadow:0 10px 30px rgba(20,32,45,.22)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+.syncpill{position:fixed;right:16px;top:calc(14px + env(safe-area-inset-top));box-shadow:0 2px 8px rgba(20,32,45,.12);z-index:60;background:var(--warn-bg);color:#5b3a00;border:1px solid #F1D49A;border-radius:999px;padding:7px 14px;font-size:14px;max-width:calc(100% - 32px)}
+.linkbtn{background:none;border:0;padding:4px;font:inherit;color:var(--blue);cursor:pointer;text-decoration:underline}
+.older{display:flex;justify-content:center;margin:18px 0 6px}
+.older .ico{width:18px;height:18px}
 #lightbox{position:fixed;inset:0;background:rgba(15,22,30,.94);z-index:110;display:grid;place-items:center;padding:20px}
 #lightbox img{max-width:100%;max-height:100%;border-radius:8px}
 #lightbox .lb-x{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;color:#fff;font-size:34px;width:52px;height:52px;background:none;border:0;cursor:pointer}
@@ -441,6 +446,7 @@ input[type=password]:focus,input[type=month]:focus{border-color:var(--blue);outl
   body.nav-open #side{transform:none}
   body.nav-open #scrim{display:block;position:fixed;inset:0;background:rgba(20,32,45,.35);z-index:45}
   #toast{bottom:calc(76px + env(safe-area-inset-bottom))}
+  .syncpill{top:calc(66px + env(safe-area-inset-top));right:12px}
   body.in-form #tabbar{display:none}
   body.in-form #main{padding-bottom:0}
   body.in-form #toast{bottom:calc(84px + env(safe-area-inset-bottom))}
@@ -510,6 +516,7 @@ input[type=password]:focus,input[type=month]:focus{border-color:var(--blue);outl
 </div>
 <div id="tip" role="tooltip"></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="sync" class="syncpill" role="status" aria-live="polite" hidden></div>
 <div id="lightbox" hidden><img alt="Photo"><button class="lb-x" aria-label="Close photo">×</button></div>
 
 <script>
@@ -839,7 +846,7 @@ function setPassword(u,pw,mustChange){ u.data.salt=newSalt(); u.data.hash=hashPw
 function pwProblem(pw){ return pw.length<8?'Use at least 8 characters.':''; }
 
 /* ================= storage ================= */
-const Store={
+let Store={
   recs:[],meta:{},mode:'memory',db:null,
   async init(){
     try{
@@ -870,9 +877,169 @@ const Settings={
   get name(){return ME?ME.data.name:'';},
   get division(){return Store.meta.division||'Fibre Division';},
 };
+/* ================= Firebase (shared logins and records) ================= */
+const FIREBASE_CONFIG={apiKey:'AIzaSyD_CnrBy22qovvRlC-LONgQtt-BAYlWvJY',authDomain:'electricityworxapp.firebaseapp.com',projectId:'electricityworxapp',storageBucket:'electricityworxapp.firebasestorage.app',messagingSenderId:'1093642338152',appId:'1:1093642338152:web:9138bb12245f1ab34760dd'};
+const CLOUD=!!FIREBASE_CONFIG&&!/[?&]local\b/.test(location.search);
+const FB_VER='10.12.2';
+/* Thin adapter so the app never touches the SDK directly (and tests can swap in a fake). */
+const FB={
+  async load(cfg){
+    if(window.__FBMOCK){ Object.assign(this,window.__FBMOCK); return this.load(cfg); }
+    const base=`https://www.gstatic.com/firebasejs/${FB_VER}/`;
+    const [A,U,S]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-firestore.js')]);
+    this.A=A; this.U=U; this.S=S; this.cfg=cfg;
+    this.app=A.initializeApp(cfg);
+    this.auth=U.getAuth(this.app);
+    try{ this.db=S.initializeFirestore(this.app,{ignoreUndefinedProperties:true,localCache:S.persistentLocalCache({tabManager:S.persistentMultipleTabManager()})}); }
+    catch(e){ console.warn('Offline cache unavailable',e); this.db=S.initializeFirestore(this.app,{ignoreUndefinedProperties:true}); }
+  },
+  ref(path){ return this.S.doc(this.db,path); },
+  onAuth(cb){ return this.U.onAuthStateChanged(this.auth,u=>cb(u?{uid:u.uid,email:u.email}:null)); },
+  async signIn(email,pw){ await this.U.signInWithEmailAndPassword(this.auth,email,pw); },
+  async signOut(){ await this.U.signOut(this.auth); },
+  async createSelf(email,pw){ const c=await this.U.createUserWithEmailAndPassword(this.auth,email,pw); return c.user.uid; },
+  async createOther(email,pw){ // a second app instance, so the manager stays signed in
+    const app2=this.A.initializeApp(this.cfg,'add-'+Date.now()); const a2=this.U.initializeAuth(app2,{persistence:this.U.inMemoryPersistence});
+    try{ const c=await this.U.createUserWithEmailAndPassword(a2,email,pw); return c.user.uid; } finally { try{ await this.U.signOut(a2); }catch(e){} try{ await this.A.deleteApp(app2); }catch(e){} } },
+  async resetEmail(email){ await this.U.sendPasswordResetEmail(this.auth,email); },
+  async changePw(current,next){ const u=this.auth.currentUser; if(!u) throw Object.assign(new Error('Not signed in'),{code:'auth/requires-recent-login'});
+    if(current!=null) await this.U.reauthenticateWithCredential(u,this.U.EmailAuthProvider.credential(u.email,current));
+    await this.U.updatePassword(u,next); },
+  async get(path){ const s=await this.S.getDoc(this.ref(path)); return s.exists()?s.data():null; },
+  set(path,data,merge){ return this.S.setDoc(this.ref(path),data,merge?{merge:true}:{}); },
+  update(path,data){ return this.S.updateDoc(this.ref(path),data); },
+  del(path){ return this.S.deleteDoc(this.ref(path)); },
+  batch(ops){ const b=this.S.writeBatch(this.db); ops.forEach(([op,path,data])=>op==='del'?b.delete(this.ref(path)):b.set(this.ref(path),data)); return b.commit(); },
+  _q(coll,wh){ return this.S.query(this.S.collection(this.db,coll),...(wh||[]).map(([f,op,v])=>this.S.where(f,op,v))); },
+  listen(coll,wh,cb,err){ return this.S.onSnapshot(this._q(coll,wh),snap=>cb(snap.docChanges().map(c=>({id:c.doc.id,removed:c.type==='removed',data:c.type==='removed'?null:c.doc.data()}))),err); },
+  async query(coll,wh){ const s=await this.S.getDocs(this._q(coll,wh)); return s.docs.map(d=>({id:d.id,data:d.data()})); },
+  bytesFromB64(s){ return this.S.Bytes.fromBase64String(s); },
+  bytesFromU8(u){ return this.S.Bytes.fromUint8Array(u); },
+  bytesToU8(b){ return b.toUint8Array(); },
+  bytesToB64(b){ return b.toBase64(); },
+  synced(){ return this.S.waitForPendingWrites(this.db); }
+};
+const AUTH_MSG={'auth/invalid-credential':'That email and password don’t match an account.','auth/wrong-password':'That email and password don’t match an account.','auth/user-not-found':'That email and password don’t match an account.','auth/invalid-email':'Enter a valid email.',
+  'auth/too-many-requests':'Too many tries. Wait a few minutes, or reset your password.','auth/network-request-failed':'No connection. You need signal to sign in.','auth/email-already-in-use':'That email already has a login.','auth/weak-password':'Use at least 8 characters.',
+  'auth/requires-recent-login':'Sign out and back in, then try again.','permission-denied':'You don’t have access to do that.','unavailable':'No connection right now. Try again when you have signal.'};
+const authMsg=e=>AUTH_MSG[e&&e.code]||(e&&e.message)||'Something went wrong';
+const ym=iso=>(iso||new Date().toISOString()).slice(0,7);
+function monthsBack(n){ const d=new Date(); d.setDate(1); const out=[]; for(let i=0;i<n;i++){ out.push(isoDate(d).slice(0,7)); d.setMonth(d.getMonth()-1); } return out; }
+const LIVE_MONTHS=2; // records edited in the last two months stay live; older ones load when asked
+/* --- photos and files live in their own small documents (a record must stay under 1 MB) --- */
+const BCACHE=new Map(), BREV=new Map(), BREVB=new WeakMap(); const CHUNK=750000;
+const isMarker=v=>typeof v==='string'&&/^fs[bf]:/.test(v);
+async function blobPut(rec,v){
+  const bid=uid(), owner=rec.uid||(ME&&ME.id), base={uid:owner,rtype:rec.type,rid:rec.id,created:new Date().toISOString()};
+  let u8, mime, kind;
+  if(typeof v==='string'){ mime=v.slice(5,v.indexOf(';'))||'application/octet-stream'; kind='dataurl'; const b64=v.slice(v.indexOf(',')+1);
+    if(b64.length*.75<=CHUNK){ Cloud.write(FB.set('blobs/'+bid,Object.assign(base,{mime,kind,size:Math.round(b64.length*.75),n:0,d:FB.bytesFromB64(b64)})),'a photo'); return bid; }
+    u8=dataUrlBytes(v); }
+  else { mime=v.type||'application/octet-stream'; kind='blob'; u8=new Uint8Array(await v.arrayBuffer()); }
+  const n=Math.max(1,Math.ceil(u8.length/CHUNK));
+  for(let i=0;i<n;i++) Cloud.write(FB.set(`blobs/${bid}/c/${i}`,{uid:owner,rtype:rec.type,d:FB.bytesFromU8(u8.subarray(i*CHUNK,(i+1)*CHUNK))}),'a file');
+  Cloud.write(FB.set('blobs/'+bid,Object.assign(base,{mime,kind,size:u8.length,n})),'a file');
+  return bid;
+}
+async function blobGet(bid){
+  if(BCACHE.has(bid)) return BCACHE.get(bid);
+  const m=await FB.get('blobs/'+bid); if(!m) throw new Error('A photo or file is missing');
+  let val;
+  if(!m.n){ val=`data:${m.mime};base64,${FB.bytesToB64(m.d)}`; }
+  else { const parts=await Promise.all(Array.from({length:m.n},(_,i)=>FB.get(`blobs/${bid}/c/${i}`))); const u8s=parts.map(p=>FB.bytesToU8(p.d));
+    if(m.kind==='dataurl'){ let s=''; u8s.forEach(u=>{ for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); }); val=`data:${m.mime};base64,${btoa(s)}`; }
+    else val=new Blob(u8s,{type:m.mime}); }
+  BCACHE.set(bid,val); if(typeof val==='string') BREV.set(val,bid); else BREVB.set(val,bid);
+  return val;
+}
+function blobDel(bid,n){ for(let i=0;i<(n||0);i++) Cloud.write(FB.del(`blobs/${bid}/c/${i}`),null); Cloud.write(FB.del('blobs/'+bid),null); BCACHE.delete(bid); }
+function markersIn(v,out=new Set()){ if(isMarker(v)) out.add(v.slice(4)); else if(Array.isArray(v)) v.forEach(x=>markersIn(x,out)); else if(v&&typeof v==='object'&&!(v instanceof Blob)) Object.values(v).forEach(x=>markersIn(x,out)); return out; }
+async function dehydrate(rec,v){
+  if(typeof v==='string'&&v.startsWith('data:')&&v.length>4000){ const img=v.startsWith('data:image/'); let bid=BREV.get(v); if(!bid){ bid=await blobPut(rec,v); BCACHE.set(bid,v); BREV.set(v,bid); } return (img?'fsb:':'fsf:')+bid; }
+  if(v instanceof Blob){ let bid=BREVB.get(v); if(!bid){ bid=await blobPut(rec,v); BCACHE.set(bid,v); BREVB.set(v,bid); } return 'fsf:'+bid; }
+  if(Array.isArray(v)){ const o=[]; for(const x of v) o.push(await dehydrate(rec,x)); return o; }
+  if(v&&typeof v==='object'){ const o={}; for(const k in v) if(v[k]!==undefined) o[k]=await dehydrate(rec,v[k]); return o; }
+  return v;
+}
+async function hydrateVal(v){
+  if(typeof v==='string'&&v.startsWith('fsb:')) return blobGet(v.slice(4));
+  if(Array.isArray(v)){ return Promise.all(v.map(hydrateVal)); }
+  if(v&&typeof v==='object'&&!(v instanceof Blob)){ const ks=Object.keys(v), vals=await Promise.all(ks.map(k=>hydrateVal(v[k]))), o={}; ks.forEach((k,i)=>o[k]=vals[i]); return o; }
+  return v;
+}
+const needsHydrate=r=>!!r&&r.type!=='docs'&&JSON.stringify(r.data||{}).includes('"fsb:');
+/* --- the cloud store: same shape as the device store, kept in step by live listeners --- */
+const Cloud={
+  ready:false, setupDone:null, authUser:undefined, subs:[], members:new Map(), pending:0, failed:0, loadedFrom:null,
+  write(p,what){ this.pending++; this.sync(); return Promise.resolve(p).then(()=>{ this.pending--; this.sync(); },err=>{ this.pending--; this.sync(); console.error(err); if(what!==null) toast(`Couldn’t save ${what||'that'}: ${authMsg(err)}`); }); },
+  sync(){ const el=$('#sync'); if(!el) return; clearTimeout(this._st); this._st=setTimeout(()=>{ const n=this.pending; el.hidden=!n; el.textContent=!n?'':navigator.onLine===false?`No signal. ${plural(n,'change')} saved on this device, waiting to send`:`Sending ${plural(n,'change')}…`; },400); },
+  toDoc(rec){ const d={type:rec.type,ref:rec.ref||'',created:rec.created,updated:rec.updated,uid:rec.uid||'',createdBy:rec.createdBy||'',updatedBy:rec.updatedBy||'',data:rec.data,ym:ym(rec.updated),cm:ym(rec.created)}; if(rec.acks) d.acks=rec.acks; return d; },
+  fromDoc(id,d){ return Object.assign({id},d); },
+  userFrom(id,d){ return {id,type:'user',ref:'',created:d.created||'',data:d}; },
+  merge(id,doc,src,user){
+    if(doc==null){ const m=this.members.get(id); if(m){ m.delete(src); if(m.size) return; } this.members.delete(id); Store.recs=Store.recs.filter(r=>r.id!==id); return; }
+    if(!this.members.has(id)) this.members.set(id,new Set()); this.members.get(id).add(src);
+    const r=user?this.userFrom(id,doc):this.fromDoc(id,doc); const i=Store.recs.findIndex(x=>x.id===id);
+    if(i>=0){ const old=Store.recs[i]; if(!user&&old.updated===r.updated&&old._hyd) return; Store.recs[i]=r; } else Store.recs.push(r);
+    if(user&&ME&&id===ME.id) ME=r;
+  },
+  listen(name,coll,wh){ let first=true; return new Promise(res=>{ const un=FB.listen(coll,wh,changes=>{ changes.forEach(c=>this.merge(c.id,c.data,name,coll==='users')); if(first){ first=false; res(); } else this.changed(); },err=>{ console.error(name,err); if(first){ first=false; res(); } if(err&&err.code==='permission-denied'&&ME) this.recheck(); }); this.subs.push(un); }); },
+  async start(){
+    this.stop(); const m=monthsBack(LIVE_MONTHS), engineer=role()==='engineer';
+    await Promise.all([this.listen('users','users',[]),
+      ...(engineer?m.map((k,i)=>this.listen('live'+i,'records',[['uid','==',ME.id],['ym','==',k]])):[this.listen('live','records',[['ym','in',m]])]),
+      this.listen('shared','records',[['type','in',['docs','learn']]])]);
+    this.loadedFrom=m[m.length-1]; this.ready=true;
+  },
+  stop(){ this.subs.forEach(u=>{ try{ u(); }catch(e){} }); this.subs=[]; this.members.clear(); Store.recs=[]; this.ready=false; this.loadedFrom=null; },
+  changed(){ clearTimeout(this._ct); this._ct=setTimeout(()=>{ if(!ME) return; renderSide(); const h=(location.hash||'#/').slice(1).split('?')[0].split('/').filter(Boolean);
+      const formOpen=(h[0]==='t'&&(h[2]==='new'||h[3]==='edit'))||(h[0]==='users'&&h[1])||h[0]==='account'||$('#docprog:not([hidden])');
+      if(!formOpen){ const y=main.scrollTop; route(true); main.scrollTop=y; } },350); },
+  async recheck(){ try{ const u=await FB.get('users/'+ME.id); if(!u||u.active===false){ toast('Your access has been removed'); FB.signOut(); } }catch(e){} },
+  async fetchMonths(months,own){ // older records, on request
+    const out=[]; const qs=own?months.map(k=>[['uid','==',ME.id],['cm','==',k]]):Array.from({length:Math.ceil(months.length/10)},(_,i)=>[['cm','in',months.slice(i*10,i*10+10)]]);
+    for(const wh of qs) (await FB.query('records',wh)).forEach(d=>{ this.merge(d.id,d.data,'fetched'); out.push(d.id); }); return out.length; },
+  async loadOlder(n=3){ const from=this.loadedFrom||ym(); const d=new Date(from+'-01T12:00:00'); const ms=[]; for(let i=0;i<n;i++){ d.setMonth(d.getMonth()-1); ms.push(isoDate(d).slice(0,7)); }
+    const c=await this.fetchMonths(ms,role()==='engineer'); this.loadedFrom=ms[ms.length-1]; return c; },
+  async ensureFrom(month){ if(!this.loadedFrom||month>=this.loadedFrom) return; const ms=[]; const d=new Date(this.loadedFrom+'-01T12:00:00'); while(true){ d.setMonth(d.getMonth()-1); const k=isoDate(d).slice(0,7); if(k<month) break; ms.push(k); if(ms.length>60) break; }
+    await this.fetchMonths(ms,role()==='engineer'); this.loadedFrom=month; },
+  async fetchOrd(ord){ if(!ord||role()==='engineer') return; try{ (await FB.query('records',[['data.job_site_reference','==',ord]])).forEach(d=>this.merge(d.id,d.data,'fetched')); }catch(e){ console.warn(e); } }
+};
+const CloudStore={
+  recs:[],meta:{},mode:'cloud',
+  async init(){},
+  byType(t){return this.recs.filter(r=>r.type===t);},
+  get(id){return this.recs.find(r=>r.id===id);},
+  async save(rec){
+    rec.updated=new Date().toISOString();
+    if(rec.type==='user'){ const d=Object.assign({},rec.data); ['salt','hash'].forEach(k=>delete d[k]); if(!d.created) d.created=rec.created||rec.updated;
+      const i=this.recs.findIndex(r=>r.id===rec.id); if(i>=0) this.recs[i]=rec; else this.recs.push(rec); Cloud.members.set(rec.id,Cloud.members.get(rec.id)||new Set(['users']));
+      return Cloud.write(FB.set('users/'+rec.id,d,true),'the user'); }
+    const old=this.get(rec.id), before=old?markersIn(old._raw||old.data):new Set();
+    const clean=await dehydrate(rec,rec.data);
+    const doc=Cloud.toDoc(Object.assign({},rec,{data:clean}));
+    const after=markersIn(clean);
+    const i=this.recs.findIndex(r=>r.id===rec.id); if(i>=0) this.recs[i]=rec; else this.recs.push(rec);
+    rec._raw=clean; rec._hyd=true; if(!Cloud.members.has(rec.id)) Cloud.members.set(rec.id,new Set(['local']));
+    Cloud.write(FB.set('records/'+rec.id,doc),rec.ref||'the record');
+    before.forEach(b=>{ if(!after.has(b)) FB.get('blobs/'+b).then(m=>{ if(m) blobDel(b,m.n); }).catch(()=>{}); });
+  },
+  async saveMany(list){ for(const r of list) await this.save(r); },
+  async remove(id){ const r=this.get(id); this.recs=this.recs.filter(x=>x.id!==id); Cloud.members.delete(id); await Cloud.write(FB.del('records/'+id),'the delete');
+    if(r) markersIn(r._raw||r.data).forEach(b=>FB.get('blobs/'+b).then(m=>{ if(m) blobDel(b,m.n); }).catch(()=>{})); },
+  async removeWhere(fn){ const gone=this.recs.filter(fn); for(const r of gone) await this.remove(r.id); return gone.length; },
+  async clear(){},
+  async hydrate(r){ if(!needsHydrate(r)) return r; const raw=r.data; r.data=await hydrateVal(raw); r._raw=raw; r._hyd=true; return r; }
+};
+async function fileFromMarker(x){ if(isMarker(x.data)){ const v=await blobGet(x.data.slice(4)); return Object.assign({},x,{data:v}); } return x; }
+function userCode(name){ const base=(initials(name)||'U').replace(/[^A-Z]/g,'')||'U'; const taken=new Set(users().map(u=>u.data.code).filter(Boolean)); if(!taken.has(base)) return base; for(let i=2;;i++) if(!taken.has(base+i)) return base+i; }
+
+if(CLOUD) Store=CloudStore;
 
 /* ================= record helpers ================= */
-function nextRef(t){ let max=0; const re=new RegExp('^'+t.prefix+'-(\\d+)$'); Store.byType(t.id).forEach(r=>{const m=re.exec(r.ref||''); if(m) max=Math.max(max,+m[1]);}); return t.prefix+'-'+String(max+1).padStart(4,'0'); }
+function nextRef(t){
+  if(CLOUD&&ME&&!['docs','learn'].includes(t.id)){ const code=ME.data.code||(initials(ME.data.name)||'U').replace(/[^A-Z]/g,''); let max=(ME.data.seq||{})[t.id]||0; const re=new RegExp('^'+t.prefix+'-'+code+'-(\\d+)$'); Store.byType(t.id).forEach(r=>{const m=re.exec(r.ref||''); if(m) max=Math.max(max,+m[1]);}); return `${t.prefix}-${code}-${String(max+1).padStart(4,'0')}`; }
+  let max=0; const re=new RegExp('^'+t.prefix+'-(\\d+)$'); Store.byType(t.id).forEach(r=>{const m=re.exec(r.ref||''); if(m) max=Math.max(max,+m[1]);}); return t.prefix+'-'+String(max+1).padStart(4,'0'); }
 function recDate(t,r){ return (t.dateKey&&r.data[t.dateKey])||(r.created||'').slice(0,10); }
 function ckStats(v){ const s={pass:0,fail:0,na:0,total:0,blank:0}; (v||[]).forEach(x=>{ if(x.r==='pass')s.pass++; else if(x.r==='fail')s.fail++; else if(x.r==='na')s.na++; else s.blank++; }); s.total=s.pass+s.fail+s.na; return s; }
 function riskOf(v){ if(!v||!v.l||!v.s) return null; const score=v.l*v.s; const band=score<=4?'Low':score<=9?'Medium':score<=15?'High':'Very high'; const tn=score<=4?'good':score<=9?'warn':'bad'; return {score,band,tone:tn}; }
@@ -1048,13 +1215,15 @@ function renderList(t,params){
   const docsBtns=t.id==='docs'&&isMgmt()?`<label class="btn" style="position:relative">${ico('upload')}Upload files<input type="file" multiple data-bulk style="position:absolute;inset:0;opacity:0;cursor:pointer"></label><label class="btn" style="position:relative">${ico('folder')}Upload a folder<input type="file" multiple webkitdirectory data-bulk style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>`:'';
   const actions=`${isMgmt()&&!['docs','learn'].includes(t.id)?`<button class="btn" data-act="csv">${ico('download')}Export CSV</button>`:''}${docsBtns}${canCreate(t)?`<a class="btn primary" href="#/t/${t.id}/new">${ico('plus')}New</a>`:''}`;
   const subtitle=seesAll(t)?plural(recs.length,'record'):`Your records: ${recs.length}`;
+  const olderBtn=CLOUD&&Cloud.loadedFrom&&!['docs','learn'].includes(t.id)?`<div class="older no-print"><button class="btn" type="button" data-older>${ico('chevron')}Show records from before ${esc(monthLabel(Cloud.loadedFrom))}</button></div>`:'';
   main.innerHTML=`<div class="page">${pageHead(t,esc(t.name),subtitle,actions,'')}
    ${recs.length?`<div class="toolbar"><label class="search">${ico('search')}<input type="search" placeholder="Search ${esc(t.name.toLowerCase())}" value="${esc(st.q)}" aria-label="Search"></label>
    ${fopts?`<div class="filters" role="group" aria-label="Filter">${fopts.map(o=>`<button class="fchip" data-f="${esc(o)}" aria-pressed="${st.f===o}">${esc(o)}<span class="n">${recs.filter(r=>match(r,o)).length}</span></button>`).join('')}</div>`:''}</div>
    <table class="tbl"><thead><tr><th>Ref</th>${cols.map(c=>`<th>${esc(c.colLabel||c.label)}</th>`).join('')}${byCol?'<th>By</th>':''}${statusCol?'<th>Status</th>':''}</tr></thead><tbody></tbody></table>
-   <div class="empty" id="nomatch" hidden><h2>No matches</h2><p>Try a different search or filter.</p></div>`
-   :`<div class="empty">${ico(t.icon)}<h2>No ${esc(t.name.toLowerCase())} yet</h2><p>${t.id==='docs'?(isMgmt()?'Upload documents and they’ll appear here for everyone.':'Documents from the office will appear here.'):t.id==='learn'&&!isMgmt()?'Learning events from HSEQ will appear here.':'Records you add will be listed here.'}</p>${canCreate(t)?`<a class="btn primary" href="#/t/${t.id}/new">${ico('plus')}New</a>`:''}</div>`}</div>`;
+   <div class="empty" id="nomatch" hidden><h2>No matches</h2><p>Try a different search or filter.</p></div>${olderBtn}`
+   :`<div class="empty">${ico(t.icon)}<h2>No ${esc(t.name.toLowerCase())} yet</h2><p>${t.id==='docs'?(isMgmt()?'Upload documents and they’ll appear here for everyone.':'Documents from the office will appear here.'):t.id==='learn'&&!isMgmt()?'Learning events from HSEQ will appear here.':'Records you add will be listed here.'}</p>${canCreate(t)?`<a class="btn primary" href="#/t/${t.id}/new">${ico('plus')}New</a>`:''}</div>${olderBtn}`}</div>`;
   const cb=$('[data-act=csv]',main); if(cb) cb.addEventListener('click',()=>exportCSV(t,recs));
+  $$('[data-older]',main).forEach(b=>b.addEventListener('click',async()=>{ b.disabled=true; b.textContent='Loading…'; try{ const n=await Cloud.loadOlder(3); toast(n?`Loaded ${plural(n,'older record')}`:'No older records for those months'); }catch(err){ toast(authMsg(err)); } renderList(t,params); }));
   $$('[data-bulk]',main).forEach(inp=>inp.addEventListener('change',e=>bulkUpload(e.target.files)));
   if(!recs.length) return;
   const tb=$('tbody',main);
@@ -1086,14 +1255,17 @@ function fileBlob(x){
   if(typeof x.data==='string'&&x.data.startsWith('data:')){ const m=x.data.slice(5,x.data.indexOf(';'))||mimeOf(x.name); return new Blob([dataUrlBytes(x.data)],{type:m}); }
   return null;
 }
-function openFile(x){
+function openFile(x,w){
+  if(isMarker(x.data)){ const view=/^(application\/pdf|image\/|text\/plain)/.test(x.type||mimeOf(x.name)); const win=view?window.open('','_blank'):null; if(win){ try{ win.document.write('<p style="font:16px system-ui,sans-serif;padding:24px">Opening…</p>'); }catch(e){} }
+    toast(`Opening ${x.name}…`); fileFromMarker(x).then(f=>openFile(f,win||null)).catch(err=>{ if(win) win.close(); toast('Couldn’t open it: '+authMsg(err)); }); return; }
   const b=fileBlob(x); if(!b){ toast('This file isn’t saved on this device'); return; }
   const url=URL.createObjectURL(b);
-  if(/^(application\/pdf|image\/|text\/plain)/.test(b.type)&&window.open(url,'_blank')){ /* opened in a new tab */ }
+  if(w&&/^(application\/pdf|image\/|text\/plain)/.test(b.type)){ w.location.href=url; }
+  else if(/^(application\/pdf|image\/|text\/plain)/.test(b.type)&&window.open(url,'_blank')){ /* opened in a new tab */ }
   else { const a=document.createElement('a'); a.href=url; a.download=x.name||'file'; document.body.appendChild(a); a.click(); a.remove(); }
   setTimeout(()=>URL.revokeObjectURL(url),120000);
 }
-document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-fopen]'); if(!b) return; e.preventDefault(); openFile(FILEREF.get(b.dataset.fopen)); });
+document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-fopen]'); if(!b) return; e.preventDefault(); openFile(FILEREF.get(b.dataset.fopen),null); });
 /* --- zip reading (stored or deflated entries, read straight from the file so big zips don't fill memory) --- */
 async function readZip(file){
   const from=Math.max(0,file.size-65557), tail=new DataView(await file.slice(from).arrayBuffer());
@@ -1140,6 +1312,7 @@ async function addDocFiles(items){ // items: {folderParts:[...], name, size, crc
       else { await Store.save({id:uid(),type:'docs',ref:ref(),created:now,uid:ME.id,createdBy:ME.data.name,data:{title:it.name.replace(/\.[^.]+$/,''),folder,order,files:[file],notes:''}}); added++; }
     }catch(err){ console.error(err); docProgress(''); toast(`Stopped at ${it.name}: this device may be out of space`); return {added,updated,same,stopped:true}; }
   }
+  if(CLOUD&&(added||updated)){ docProgress('Sending the files to the server. Keep the app open until this goes away…'); try{ await FB.synced(); }catch(e){ console.warn(e); } }
   docProgress(''); return {added,updated,same};
 }
 function docSummary(r){ const bits=[r.added&&`added ${plural(r.added,'document')}`,r.updated&&`updated ${r.updated}`,r.same&&`${r.same} already here`].filter(Boolean); return bits.length?bits.join(', ').replace(/^./,c=>c.toUpperCase()):'Nothing new to add'; }
@@ -1560,7 +1733,7 @@ function renderForm(t,rec,params){
   if(isNew&&!canCreate(t)) return noAccess();
   if(!isNew&&!canEdit(rec)) return noAccess();
   if(isNew&&t.id==='ra'&&raBlockers().some(b=>!b.done)) return renderGate();
-  const data=rec?JSON.parse(JSON.stringify(rec.data)):defaults(t);
+  const data=rec?(window.structuredClone?structuredClone(rec.data):JSON.parse(JSON.stringify(rec.data))):defaults(t);
   setTitle(isNew?`New ${t.name.replace(/s$/,'')}`:`Edit ${rec.ref}`);
   for(const k in W) delete W[k];
   main.innerHTML=`<div class="page">${pageHead(t,isNew?`New ${esc(t.name.replace(/s$/,''))}`:`Edit ${esc(rec.ref)}`,isNew?`Reference will be ${esc(nextRef(t))}`:esc(t.name),'',crumbFor(t))}
@@ -1585,7 +1758,7 @@ function renderForm(t,rec,params){
     t.fields.filter(f=>f.type==='risk').forEach(f=>{ const w=form.querySelector(`[data-key="${f.key}"]`); if(!w) return; const r=riskOf(cur[f.key]); $('.out',w).innerHTML=r?badge(`Score ${r.score}, ${r.band}`,r.tone):'<span class="hint">Score shows here</span>'; });
     $$('.ck-row',form).forEach(row=>{ const c=row.querySelector('input[type=radio]:checked'); row.classList.toggle('is-fail',!!c&&c.value==='fail'); });
     const rc=$('.rachk',form); if(rc){ const ord=String((form.querySelector('[name=job_site_reference]')||{}).value||'').trim().toUpperCase();
-      if(ord!==lastOrd){ lastOrd=ord; rc.innerHTML=raCheckHTML(ord); const eng=form.querySelector('[name=engineer]'); const ras=raForOrd(ord); if(eng&&!eng.value&&ras.length) eng.value=ras[ras.length-1].createdBy||''; } }
+      if(ord!==lastOrd){ lastOrd=ord; rc.innerHTML=raCheckHTML(ord); if(CLOUD&&ord.length>=5){ clearTimeout(form._ordT); form._ordT=setTimeout(()=>Cloud.fetchOrd(ord).then(()=>{ if(lastOrd===ord&&rc.isConnected) rc.innerHTML=raCheckHTML(ord); }),700); } const eng=form.querySelector('[name=engineer]'); const ras=raForOrd(ord); if(eng&&!eng.value&&ras.length) eng.value=ras[ras.length-1].createdBy||''; } }
   };
   const clearErr=e=>{ const w=e.target.closest&&e.target.closest('.fld.err'); if(w) w.classList.remove('err'); };
   form.addEventListener('input',e=>{clearErr(e);refresh();}); form.addEventListener('change',e=>{clearErr(e);refresh();}); refresh();
@@ -1616,6 +1789,7 @@ function renderForm(t,rec,params){
       r.data=Object.assign({},rec?rec.data:{},d);
       if(!rec) r.updatedBy=ME.data.name; else r.updatedBy=ME.data.name;
       await Store.save(r);
+      if(CLOUD&&!rec) bumpSeq(t,r.ref);
       toast(`Saved ${r.ref}`);
       renderSide();
       location.hash=isNew&&params&&params.get('next')==='ra'?'#/t/ra/new':`#/t/${t.id}/${r.id}`;
@@ -1853,9 +2027,10 @@ function a55FileName(r){ return A55_EXPORTS[r.type].fileName(r,r.data); }
 const SESSION_KEY='ewx-session';
 function saveSession(id){ try{ if(id) localStorage.setItem(SESSION_KEY,id); else localStorage.removeItem(SESSION_KEY); }catch(e){} }
 function loadSession(){ try{ return localStorage.getItem(SESSION_KEY); }catch(e){ return null; } }
-function signOut(){ ME=null; saveSession(null); document.body.classList.remove('nav-open'); renderSide(); renderTabbar(); location.hash='#/'; route(); }
+function signOut(){ if(CLOUD){ document.body.classList.remove('nav-open'); FB.signOut(); return; } ME=null; saveSession(null); document.body.classList.remove('nav-open'); renderSide(); renderTabbar(); location.hash='#/'; route(); }
 function authShell(title,sub,body){ setTitle(title); main.innerHTML=`<div class="auth"><div class="auth-card"><img src="${LOGO}" alt="Electricityworx – Power, Fibre, EV" class="auth-logo"><h1>${title}</h1>${sub?`<p class="hint" style="margin:0 0 20px">${sub}</p>`:''}${body}</div></div>`; }
 function renderSetup(){
+  if(CLOUD) return renderSetupCloud();
   authShell('Set up the app','Create the first management account. You can add everyone else after.',`<form novalidate class="auth-form">
     <div class="fld"><label class="lbl" for="s_name">Your name</label><input type="text" id="s_name" autocomplete="name" value=""></div>
     <div class="fld"><label class="lbl" for="s_email">Email</label><input type="email" id="s_email" autocomplete="email" autocapitalize="off"></div>
@@ -1867,6 +2042,7 @@ function renderSetup(){
     ME=u; saveSession(u.id); renderSide(); toast('Account created'); location.hash='#/'; route(); });
 }
 function renderLogin(){
+  if(CLOUD) return renderLoginCloud();
   authShell('Sign in','',`<form novalidate class="auth-form">
     <div class="fld"><label class="lbl" for="l_email">Email</label><input type="email" id="l_email" autocomplete="username" autocapitalize="off"></div>
     <div class="fld"><label class="lbl" for="l_pw">Password</label><input type="password" id="l_pw" autocomplete="current-password"></div>
@@ -1878,6 +2054,7 @@ function renderLogin(){
     ME=u; saveSession(u.id); renderSide(); if(u.data.mustChange){ renderChangePassword(true); return; } location.hash='#/'; route(); });
 }
 function renderChangePassword(forced){
+  if(CLOUD) return renderChangePasswordCloud(forced);
   const body=`<form novalidate class="auth-form">${forced?'':`<div class="fld"><label class="lbl" for="c_old">Current password</label><input type="password" id="c_old" autocomplete="current-password"></div>`}
     <div class="fld"><label class="lbl" for="c_new">New password</label><input type="password" id="c_new" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
     <div class="fld"><label class="lbl" for="c_new2">New password again</label><input type="password" id="c_new2" autocomplete="new-password"></div>
@@ -1906,17 +2083,18 @@ function renderUserForm(id){
   main.innerHTML=`<div class="page" style="max-width:760px">${pageHead({icon:'user'},u?esc(d.name):'Add user',u?esc(ROLES[d.role]):'They sign in with their email and the password you give them, then choose their own.','',' › <a href="#/users">Users</a>')}
    <form class="card" novalidate><div class="form-grid">
     <div class="fld"><label class="lbl" for="u_name">Full name <span class="req">*</span></label><input type="text" id="u_name" value="${esc(d.name)}"><div class="errmsg">Enter their name.</div></div>
-    <div class="fld"><label class="lbl" for="u_email">Email <span class="req">*</span></label><input type="email" id="u_email" value="${esc(d.email)}" autocapitalize="off"><div class="errmsg">Enter an email that isn’t already used.</div></div>
+    <div class="fld"><label class="lbl" for="u_email">Email <span class="req">*</span></label><input type="email" id="u_email" value="${esc(d.email)}" autocapitalize="off"${CLOUD&&u?' readonly':''}>${CLOUD&&u?'<div class="hint">The email is their login, so it can’t be changed here.</div>':''}<div class="errmsg">Enter an email that isn’t already used.</div></div>
     <div class="fld full"><span class="lbl">Access level <span class="req">*</span></span><div class="seg">${Object.entries(ROLES).map(([k,l])=>`<label><input type="radio" name="u_role" value="${k}"${d.role===k?' checked':''}><span>${l}</span></label>`).join('')}</div>
       <div class="hint">Engineers see their own risk assessments and A55s. Supervisors also do quality checks and audits and see everyone’s risk assessments. Management can do everything, including users and reports.</div></div>
     <div class="fld full"><label class="checkrow"><input type="checkbox" id="u_mewp"${d.mewp?' checked':''}><span><b>MEWP capable</b><span class="hint" style="display:block;margin:2px 0 0">They’ll need to complete a MEWP inspection each day before their first risk assessment.</span></span></label></div>
     ${u?'':`<div class="fld"><label class="lbl" for="u_pw">Temporary password <span class="req">*</span></label><input type="text" id="u_pw" value="${esc(tempPassword())}" autocomplete="off"><div class="hint">Give them this. They’ll choose their own the first time they sign in.</div><div class="errmsg">At least 8 characters.</div></div>`}
    </div><div class="formbar"><a class="btn" href="#/users">Cancel</a><button class="btn primary" type="submit">${ico('check2')}${u?'Save changes':'Add user'}</button></div></form>
-   ${u?`<div class="card set-sec" style="margin-top:16px"><h2>Password</h2><p>Sets a new temporary password for ${esc(d.name)}. They’ll have to choose their own when they next sign in.</p><button class="btn" data-act="reset">${ico('lock')}Reset password</button><div class="reset-out"></div></div>
+   ${u?`<div class="card set-sec" style="margin-top:16px"><h2>Password</h2><p>${CLOUD?`Emails ${esc(d.email)} a link to set a new password. It can land in junk, so tell them to check there.`:`Sets a new temporary password for ${esc(d.name)}. They’ll have to choose their own when they next sign in.`}</p><button class="btn" data-act="reset">${ico('lock')}${CLOUD?'Email a password reset link':'Reset password'}</button><div class="reset-out"></div></div>
    ${u.id!==ME.id?`<div class="card set-sec"><h2>${d.active===false?'Restore access':'Remove user'}</h2><p>${d.active===false?'Let them sign in again.':'They won’t be able to sign in. Their records stay in the app.'}</p><button class="btn ${d.active===false?'':'danger'}" data-act="toggle">${ico(d.active===false?'check2':'trash')}${d.active===false?'Restore access':'Remove user'}</button></div>`:''}`:''}</div>`;
   const form=$('form',main);
   form.addEventListener('input',e=>{ const w=e.target.closest('.fld.err'); if(w) w.classList.remove('err'); });
   form.addEventListener('submit',async e=>{ e.preventDefault();
+    if(CLOUD) return saveUserCloud(u,form);
     const name=$('#u_name').value.trim(), email=$('#u_email').value.trim().toLowerCase(), r=(form.querySelector('input[name=u_role]:checked')||{}).value, mewp=$('#u_mewp').checked;
     let bad=null; const err=el=>{ el.closest('.fld').classList.add('err'); bad=bad||el; };
     if(!name) err($('#u_name')); if(!/^\S+@\S+\.\S+$/.test(email)||users().some(x=>x.data.email===email&&(!u||x.id!==u.id))) err($('#u_email'));
@@ -1929,7 +2107,9 @@ function renderUserForm(id){
     await Store.save(rec); if(rec.id===ME.id){ ME=rec; } renderSide();
     toast(u?'Changes saved':`${name} added. Their temporary password is ${pw}`); location.hash='#/users';
   });
-  const rs=$('[data-act=reset]',main); if(rs) rs.addEventListener('click',async()=>{ if(!confirm(`Reset ${d.name}’s password?`)) return; const pw=tempPassword(); setPassword(u,pw,true); await Store.save(u);
+  const rs=$('[data-act=reset]',main); if(rs) rs.addEventListener('click',async()=>{
+    if(CLOUD){ try{ await FB.resetEmail(d.email); $('.reset-out',main).innerHTML=`<div class="notice info" style="margin:14px 0 0">Reset link sent to ${esc(d.email)}.</div>`; }catch(err){ toast(authMsg(err)); } return; }
+    if(!confirm(`Reset ${d.name}’s password?`)) return; const pw=tempPassword(); setPassword(u,pw,true); await Store.save(u);
     $('.reset-out',main).innerHTML=`<div class="notice info" style="margin:14px 0 0">New temporary password for ${esc(d.name)}: <b class="pw">${esc(pw)}</b>. Pass it on. They’ll choose their own when they sign in.</div>`; });
   const tg=$('[data-act=toggle]',main); if(tg) tg.addEventListener('click',async()=>{
     if(d.active!==false){ if(u.data.role==='management'&&!users().some(x=>x.id!==u.id&&x.data.role==='management'&&x.data.active!==false)){ toast('Keep at least one manager'); return; } if(!confirm(`Remove ${d.name}? They won’t be able to sign in.`)) return; u.data.active=false; }
@@ -1942,12 +2122,13 @@ function renderAccount(){
   setTitle('Account'); const sample=Store.recs.filter(r=>r.sample).length;
   main.innerHTML=`<div class="page" style="max-width:760px">${pageHead({icon:'user'},esc(ME.data.name),esc(ROLES[role()])+(ME.data.mewp?', MEWP capable':''),'',' › Account')}
    <div class="card set-sec"><h2>Your account</h2><p>Signed in as ${esc(ME.data.email)}.</p><div class="btnrow"><a class="btn" href="#/account/password">${ico('lock')}Change password</a><button class="btn" data-signout>${ico('logout')}Sign out</button></div></div>
-   ${isMgmt()?`<div class="card set-sec"><h2>Data on this device</h2><p>${Store.mode==='idb'?`${plural(Store.recs.filter(r=>TYPES[r.type]).length,'record')} saved in this browser.`:'This browser isn’t allowing the app to save.'} Download a backup regularly until the app is online. Safety folder files aren’t in the backup, so keep the zip.</p>
+   ${CLOUD?`<div class="card set-sec"><h2>Your data</h2><p>Records are saved online and shared with your team. The app keeps working without signal and sends your changes when you’re back online.</p></div>`:''}
+   ${isMgmt()&&!CLOUD?`<div class="card set-sec"><h2>Data on this device</h2><p>${Store.mode==='idb'?`${plural(Store.recs.filter(r=>TYPES[r.type]).length,'record')} saved in this browser.`:'This browser isn’t allowing the app to save.'} Download a backup regularly until the app is online. Safety folder files aren’t in the backup, so keep the zip.</p>
     <div class="btnrow"><button class="btn" id="bk">${ico('download')}Download backup</button><label class="btn" style="position:relative">${ico('upload')}Restore from backup<input type="file" id="rs" accept=".json,application/json" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label></div></div>
    <div class="card set-sec"><h2>Sample data</h2><p>Adds a sample engineer and supervisor with example records so you can try each access level. Sample people sign in with the password <b>Sample123</b>.</p>
     <div class="btnrow"><button class="btn" id="smp">${ico('plus')}Load sample data</button>${sample?`<button class="btn danger" id="smpx">${ico('trash')}Remove sample data</button>`:''}</div></div>`:''}</div>`;
   $('[data-signout]',main).addEventListener('click',signOut);
-  if(!isMgmt()) return;
+  if(!isMgmt()||CLOUD) return;
   $('#bk').addEventListener('click',()=>download(`Electricityworx backup ${today()}.json`,JSON.stringify({app:'ewx-fibre-hseq',version:2,exported:new Date().toISOString(),meta:Store.meta,records:Store.recs.filter(r=>!(r.type==='docs'&&(r.data.files||[]).some(x=>x.data instanceof Blob)))}),'application/json'));
   $('#rs').addEventListener('change',async e=>{ const f=e.target.files[0]; if(!f) return; try{ const j=JSON.parse(await f.text()); if(!j||!Array.isArray(j.records)) throw new Error('Not a backup file'); if(!j.records.some(r=>r.type==='user'&&r.data.role==='management')) throw new Error('The backup has no management account'); if(!confirm(`Replace everything on this device with the backup (${plural(j.records.length,'record')})?`)) return; await Store.clear(); await Store.saveMany(j.records); const me=Store.get(ME.id); if(!me){ signOut(); return; } ME=me; renderSide(); toast('Backup restored'); renderAccount(); }catch(err){ toast('Couldn’t restore: '+err.message); } });
   $('#smp').addEventListener('click',async()=>{ const n=await loadSample(); toast(`Added ${plural(n,'sample record')}`); renderSide(); renderAccount(); });
@@ -1981,6 +2162,7 @@ function renderReports(params){
   if(!isMgmt()) return noAccess(); setTitle('Reports');
   const now=today().slice(0,7); const d=new Date(); d.setMonth(d.getMonth()-5); const def=`${d.getFullYear()}-${pad(d.getMonth()+1)}`;
   const from=(params&&params.get('from'))||def, to=(params&&params.get('to'))||now;
+  if(CLOUD&&Cloud.loadedFrom&&from<Cloud.loadedFrom){ main.innerHTML=loadingHTML('Loading records for the report…'); Cloud.ensureFrom(from).then(()=>renderReports(params)).catch(err=>{ toast(authMsg(err)); Cloud.loadedFrom=from; renderReports(params); }); return; }
   const tables=buildReports(from,to);
   const tbl=t=>`<section class="panel rpanel"><h2>${esc(t.title)}</h2>${t.rows.length?`<div class="rscroll"><table class="rtbl"><thead><tr>${t.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r=>`<tr${r[0]==='Total'?' class="tot"':''}>${r.map((c,i)=>`<td${i?' class="num"':''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="nodata">Nothing recorded in these months.</p>'}</section>`;
   main.innerHTML=`<div class="page">${pageHead({icon:'chart'},'Reports',`${esc(monthLabel(from))} to ${esc(monthLabel(to))}`,`<button class="btn" data-act="print">${ico('print')}Print</button><button class="btn primary" data-act="xlsx">${ico('download')}Download Excel</button>`,'')}
@@ -2066,14 +2248,114 @@ async function loadSample(){
 
 /* ================= router ================= */
 function notFound(){ setTitle('Not found'); main.innerHTML=`<div class="page"><div class="empty">${ico('alert')}<h2>That page or record wasn’t found</h2><p>It may have been deleted.</p><a class="btn primary" href="#/">Go home</a></div></div>`; }
-function route(){
+/* ================= cloud sign-in, users and start-up ================= */
+const loadingHTML=msg=>`<div class="auth"><div class="auth-card" style="text-align:center"><img src="${LOGO}" alt="Electricityworx – Power, Fibre, EV" class="auth-logo"><p class="hint" style="margin:8px 0 0">${esc(msg)}</p></div></div>`;
+function renderSetupCloud(){
+  authShell('Set up the app','Create the first management account. You can add everyone else after.',`<form novalidate class="auth-form">
+    <div class="fld"><label class="lbl" for="s_name">Your name</label><input type="text" id="s_name" autocomplete="name"></div>
+    <div class="fld"><label class="lbl" for="s_email">Email</label><input type="email" id="s_email" autocomplete="email" autocapitalize="off"></div>
+    <div class="fld"><label class="lbl" for="s_pw">Password</label><input type="password" id="s_pw" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
+    <p class="auth-err" role="alert"></p><button class="btn primary" type="submit" style="width:100%">Create account</button>
+    <p class="hint" style="text-align:center;margin-top:16px">Already set up? <a href="#/" data-tologin>Sign in</a></p></form>`);
+  $('[data-tologin]',main).addEventListener('click',e=>{ e.preventDefault(); renderLoginCloud(); });
+  $('form',main).addEventListener('submit',async e=>{ e.preventDefault(); const name=$('#s_name').value.trim(), email=$('#s_email').value.trim().toLowerCase(), pw=$('#s_pw').value, er=$('.auth-err',main), btn=$('button[type=submit]',main);
+    if(!name||!/^\S+@\S+\.\S+$/.test(email)){ er.textContent='Enter your name and a valid email.'; return; } const p=pwProblem(pw); if(p){ er.textContent=p; return; }
+    btn.disabled=true; er.textContent=''; Cloud.settingUp=true;
+    try{
+      const id=await FB.createSelf(email,pw), now=new Date().toISOString();
+      const d={name,email,role:'management',mewp:false,active:true,code:(initials(name)||'M').replace(/[^A-Z]/g,'')||'M',created:now};
+      await FB.batch([['set','users/'+id,d],['set','meta/setup',{by:id,at:now}]]);
+      Cloud.setupDone=true; Cloud.settingUp=false; toast('Account created'); location.hash='#/'; await Cloud.signedIn({uid:id,email});
+    }catch(err){ Cloud.settingUp=false; console.error(err); btn.disabled=false;
+      er.textContent=err&&err.code==='permission-denied'?'The app has already been set up. Sign in instead, or ask your manager to add you.':authMsg(err); try{ await FB.signOut(); }catch(x){} }
+  });
+}
+function renderLoginCloud(){
+  authShell('Sign in','',`<form novalidate class="auth-form">
+    <div class="fld"><label class="lbl" for="l_email">Email</label><input type="email" id="l_email" autocomplete="username" autocapitalize="off"></div>
+    <div class="fld"><label class="lbl" for="l_pw">Password</label><input type="password" id="l_pw" autocomplete="current-password"></div>
+    <p class="auth-err" role="alert"></p><button class="btn primary" type="submit" style="width:100%">Sign in</button>
+    <p class="hint" style="text-align:center;margin-top:16px"><button type="button" class="linkbtn" data-forgot>Forgotten your password?</button></p></form>`);
+  const er=$('.auth-err',main);
+  $('form',main).addEventListener('submit',async e=>{ e.preventDefault(); const email=$('#l_email').value.trim().toLowerCase(), pw=$('#l_pw').value, btn=$('button[type=submit]',main);
+    if(!email||!pw){ er.textContent='Enter your email and password.'; return; } btn.disabled=true; er.textContent='';
+    try{ await FB.signIn(email,pw); }catch(err){ er.textContent=authMsg(err); btn.disabled=false; } });
+  $('[data-forgot]',main).addEventListener('click',async()=>{ const email=$('#l_email').value.trim().toLowerCase();
+    if(!/^\S+@\S+\.\S+$/.test(email)){ er.textContent='Type your email above, then tap “Forgotten your password?” again.'; $('#l_email').focus(); return; }
+    try{ await FB.resetEmail(email); er.textContent=''; toast('If that email has an account, a reset link is on its way. Check your junk folder too.'); }catch(err){ er.textContent=authMsg(err); } });
+}
+function renderBlocked(d){
+  ME=null; renderSide(); renderTabbar();
+  authShell('No access',d?'Your access to the app has been removed. Speak to your manager if that’s a mistake.':'Your login isn’t linked to the app yet. Ask a manager to add you.',`<button class="btn primary" type="button" style="width:100%" data-out>Sign out</button>`);
+  $('[data-out]',main).addEventListener('click',()=>FB.signOut());
+}
+function renderChangePasswordCloud(forced){
+  const body=`<form novalidate class="auth-form">${forced?'':`<div class="fld"><label class="lbl" for="c_old">Current password</label><input type="password" id="c_old" autocomplete="current-password"></div>`}
+    <div class="fld"><label class="lbl" for="c_new">New password</label><input type="password" id="c_new" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
+    <div class="fld"><label class="lbl" for="c_new2">New password again</label><input type="password" id="c_new2" autocomplete="new-password"></div>
+    <p class="auth-err" role="alert"></p><button class="btn primary" type="submit" style="width:100%">Save new password</button></form>`;
+  if(forced) authShell('Choose a new password','You signed in with a temporary password, so pick your own to carry on.',body);
+  else { setTitle('Change password'); main.innerHTML=`<div class="page" style="max-width:560px">${pageHead({icon:'lock'},'Change password','','',' › <a href="#/account">Account</a>')}<div class="card">${body}</div></div>`; }
+  $('form',main).addEventListener('submit',async e=>{ e.preventDefault(); const er=$('.auth-err',main), n1=$('#c_new').value, n2=$('#c_new2').value, btn=$('button[type=submit]',main);
+    const p=pwProblem(n1); if(p){ er.textContent=p; return; } if(n1!==n2){ er.textContent='The two new passwords don’t match.'; return; }
+    btn.disabled=true; er.textContent='';
+    try{ await FB.changePw(forced?null:$('#c_old').value,n1);
+      if(ME.data.mustChange){ ME.data.mustChange=false; Cloud.write(FB.update('users/'+ME.id,{mustChange:false}),null); }
+      toast('Password changed'); location.hash='#/'; route(); }
+    catch(err){ btn.disabled=false; er.textContent=err&&/wrong-password|invalid-credential/.test(err.code||'')?'Your current password isn’t right.':authMsg(err); } });
+}
+function bumpSeq(t,ref){ const m=/-(\d+)$/.exec(ref||''); if(!m||!ME||['docs','learn'].includes(t.id)) return; const n=+m[1]; ME.data.seq=Object.assign({},ME.data.seq,{[t.id]:Math.max(n,(ME.data.seq||{})[t.id]||0)}); Cloud.write(FB.update('users/'+ME.id,{['seq.'+t.id]:ME.data.seq[t.id]}),null); }
+async function saveUserCloud(u,form){
+  const name=$('#u_name').value.trim(), email=(u?u.data.email:$('#u_email').value.trim().toLowerCase()), r=(form.querySelector('input[name=u_role]:checked')||{}).value, mewp=$('#u_mewp').checked;
+  let bad=null; const err=el=>{ el.closest('.fld').classList.add('err'); bad=bad||el; };
+  if(!name) err($('#u_name')); if(!u&&(!/^\S+@\S+\.\S+$/.test(email)||users().some(x=>x.data.email===email))) err($('#u_email'));
+  const pw=u?null:$('#u_pw').value.trim(); if(!u&&pwProblem(pw)) err($('#u_pw'));
+  if(u&&u.id===ME.id&&r!=='management'&&!users().some(x=>x.id!==ME.id&&x.data.role==='management'&&x.data.active!==false)){ toast('You’re the only manager, so you can’t change your own access'); return; }
+  if(bad){ bad.focus(); return; }
+  const btn=$('button[type=submit]',form); btn.disabled=true;
+  try{
+    if(u){ Object.assign(u.data,{name,role:r,mewp}); await Store.save(u); toast('Changes saved'); }
+    else { const id=await FB.createOther(email,pw); const rec={id,type:'user',ref:'',created:new Date().toISOString(),data:{name,email,role:r,mewp,active:true,mustChange:true,code:userCode(name)}}; rec.data.created=rec.created;
+      await Store.save(rec); toast(`${name} added. Their temporary password is ${pw}`); }
+    renderSide(); location.hash='#/users';
+  }catch(e){ btn.disabled=false; const fe=$('#u_email'); if(e&&e.code==='auth/email-already-in-use'&&fe){ fe.closest('.fld').classList.add('err'); fe.closest('.fld').querySelector('.errmsg').textContent='That email already has a login. If they were removed, restore them from the users list.'; } else toast(authMsg(e)); }
+}
+Object.assign(Cloud,{
+  booted:false, settingUp:false,
+  async boot(){
+    main.innerHTML=loadingHTML('Connecting…');
+    try{ await FB.load(FIREBASE_CONFIG); }
+    catch(e){ console.error(e); main.innerHTML=`<div class="auth"><div class="auth-card"><img src="${LOGO}" alt="Electricityworx – Power, Fibre, EV" class="auth-logo"><h1>Can’t connect</h1><p class="hint" style="margin:0 0 20px">The app needs signal the first time it opens on this device. Check your connection and try again.</p><button class="btn primary" style="width:100%" onclick="location.reload()">Try again</button></div></div>`; return; }
+    try{ this.setupDone=!!(await FB.get('meta/setup')); }catch(e){ this.setupDone=true; }
+    window.addEventListener('online',()=>this.sync()); window.addEventListener('offline',()=>this.sync());
+    FB.onAuth(u=>{ if(this.settingUp) return; this.signedIn(u); });
+  },
+  async signedIn(u){
+    this.authUser=u;
+    if(!u){ ME=null; this.stop(); this.booted=true; renderSide(); renderTabbar(); route(); return; }
+    main.innerHTML=loadingHTML('Loading…');
+    let d=null; try{ d=await FB.get('users/'+u.uid); }catch(e){ console.error(e); this.booted=true; ME=null; renderSide(); renderTabbar();
+      authShell('Can’t load your account','Check your signal and try again.',`<button class="btn primary" type="button" style="width:100%" onclick="location.reload()">Try again</button><button class="btn" type="button" style="width:100%;margin-top:10px" data-out>Sign out</button>`); $('[data-out]',main).addEventListener('click',()=>FB.signOut()); return; }
+    if(!d||d.active===false){ this.booted=true; renderBlocked(d); return; }
+    ME=this.userFrom(u.uid,d);
+    try{ await this.start(); }catch(e){ console.error(e); toast('Some records couldn’t load: '+authMsg(e)); }
+    this.booted=true; renderSide(); renderTabbar(); route();
+  }
+});
+
+function route(soft){
   const h=location.hash||'#/'; const [path,qs]=h.slice(1).split('?'); const p=path.split('/').filter(Boolean); const params=new URLSearchParams(qs||'');
-  document.body.classList.remove('nav-open'); tip.style.opacity=0; main.scrollTop=0;
-  if(!ME){ markActive(); return users().length?renderLogin():renderSetup(); }
+  if(!soft){ document.body.classList.remove('nav-open'); tip.style.opacity=0; main.scrollTop=0; }
+  if(CLOUD&&!Cloud.booted){ main.innerHTML=loadingHTML('Loading…'); return; }
+  if(!ME){ markActive(); if(CLOUD) return Cloud.setupDone===false?renderSetup():renderLogin(); return users().length?renderLogin():renderSetup(); }
   if(ME.data.mustChange) return renderChangePassword(true);
   try{
     if(!p.length) renderHome();
-    else if(p[0]==='t'){ const t=TYPES[p[1]]; if(!t) notFound(); else if(!canSee(t)) noAccess(); else if(!p[2]) renderList(t,params); else if(p[2]==='new') renderForm(t,null,params); else { const r=Store.get(p[2]); if(!r||r.type!==t.id) notFound(); else if(p[3]==='edit') renderForm(t,r); else renderView(t,r); } }
+    else if(p[0]==='t'){ const t=TYPES[p[1]]; if(!t) notFound(); else if(!canSee(t)) noAccess(); else if(!p[2]) renderList(t,params); else if(p[2]==='new') renderForm(t,null,params); else { const r=Store.get(p[2]);
+      if(CLOUD&&!r&&!soft){ main.innerHTML=loadingHTML('Loading…'); FB.get('records/'+p[2]).then(d=>{ if(location.hash!==h) return; if(d){ Cloud.merge(p[2],d,'fetched'); route(); } else notFound(); }).catch(err=>{ if(location.hash===h){ notFound(); toast(authMsg(err)); } }); return; }
+      if(!r||r.type!==t.id) notFound();
+      else if(CLOUD&&needsHydrate(r)&&!r._hyd){ if(soft) return; main.innerHTML=loadingHTML('Loading photos…'); Store.hydrate(r).then(()=>{ if(location.hash===h) route(); }).catch(err=>{ if(location.hash===h){ r._hyd=true; route(); toast('Some photos couldn’t load: '+authMsg(err)); } }); return; }
+      else if(p[3]==='edit') renderForm(t,r); else renderView(t,r); } }
     else if(p[0]==='users') p[1]?renderUserForm(p[1]):renderUsers();
     else if(p[0]==='reports') renderReports(params);
     else if(p[0]==='account') p[1]==='password'?renderChangePassword(false):renderAccount();
@@ -2081,8 +2363,8 @@ function route(){
   }catch(err){ console.error(err); main.innerHTML=`<div class="page"><div class="empty">${ico('alert')}<h2>Something went wrong</h2><p>${esc(err.message)}</p><a class="btn primary" href="#/">Go home</a></div></div>`; }
   markActive();
 }
-window.addEventListener('hashchange',route);
-(async()=>{ await Store.init(); const sid=loadSession(); const u=sid&&Store.get(sid); if(u&&u.type==='user'&&u.data.active!==false) ME=u; renderSide(); renderTabbar(); route(); })();
+window.addEventListener('hashchange',()=>route());
+(async()=>{ if(CLOUD){ await Cloud.boot(); return; } await Store.init(); const sid=loadSession(); const u=sid&&Store.get(sid); if(u&&u.type==='user'&&u.data.active!==false) ME=u; renderSide(); renderTabbar(); route(); })();
 
 </script>
 </body>
