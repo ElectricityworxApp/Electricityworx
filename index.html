@@ -140,6 +140,16 @@ h1,h2,h3{font-weight:600;letter-spacing:-.005em}
 .fchip{border:1px solid var(--field);background:#fff;border-radius:999px;padding:8px 14px;font-size:15px;cursor:pointer;color:var(--text);min-height:40px;display:inline-flex;align-items:center;text-decoration:none}
 .fchip[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
 .fchip .n{opacity:.7;margin-left:6px;font-variant-numeric:tabular-nums}
+.filters2{display:flex;gap:10px 12px;flex-wrap:wrap;align-items:flex-end;margin:-4px 0 12px}
+.f2{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f2>span,.f2 label>span{font-size:13.5px;color:var(--muted)}
+.f2 select,.f2 input{min-height:44px;width:auto;min-width:170px}
+.f2.dates{flex-direction:row;gap:10px}
+.f2.dates label{display:flex;flex-direction:column;gap:4px}
+.f2.dates input{min-width:150px}
+.f2clear{min-height:44px}
+.showing{margin:0 0 10px;font-size:14.5px;color:var(--muted);min-height:1px}
+@media (max-width:700px){ .filters2>.f2:not(.dates){flex:1 1 calc(50% - 6px)} .f2 select{min-width:0;width:100%} .f2.dates{flex:1 1 100%} .f2.dates label{flex:1} .f2.dates input{min-width:0;width:100%} }
 
 /* table */
 .tbl{width:100%;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
@@ -1271,7 +1281,7 @@ const listState={};
 function renderList(t,params){
   if(t.id==='docs') return renderDocs(t);
   setTitle(t.name);
-  const st=listState[t.id]||(listState[t.id]={q:'',f:'All'});
+  const st=listState[t.id]||(listState[t.id]={q:'',f:'All'}); st.p=st.p||''; st.w=st.w||'any'; st.hz=st.hz||'';
   if(params&&params.get('f')) st.f=params.get('f');
   const recs=visible(t).sort((a,b)=>(recDate(t,b)).localeCompare(recDate(t,a))||(b.created||'').localeCompare(a.created||''));
   const cols=(t.cols||[]).map(k=>t.byKey[k]).filter(Boolean);
@@ -1284,17 +1294,30 @@ function renderList(t,params){
   if(seesAll(t)&&!['docs','learn'].includes(t.id)) fopts=(fopts||['All']).concat(['Mine']);
   const match=(r,f)=>{ if(f==='All') return true; if(f==='Mine') return r.uid===ME.id; if(f==='Not read') return !(r.acks&&r.acks[ME.id]); if(f==='With fails') return ckStats(r.data[t.ckField.key]).fail>0; if(t.audit){ const s=auditSum(r); return f==='No defects'?!s.defects:f==='With defects'?s.defects>0:s.p1>0; } return r.data[t.status]===f; };
   const statusCol=!!(t.status||t.ckField||t.id==='learn'||t.audit);
+  const showPeople=seesAll(t)&&t.id!=='learn', people=showPeople?[...new Set(recs.map(r=>r.createdBy).filter(Boolean))].sort((a,b)=>a.localeCompare(b)):[];
+  const hzField=t.id==='ra'?t.byKey.hazards_present:null;
+  const range=()=>{ const d=today(); switch(st.w){ case 'today': return [d,d]; case 'yesterday': { const y=addDays(d,-1); return [y,y]; } case 'week': return [weekStart(d),d]; case '7': return [addDays(d,-6),d];
+      case 'month': return [d.slice(0,8)+'01',d]; case 'lastmonth': { const x=new Date(d.slice(0,8)+'01T12:00:00'); x.setMonth(x.getMonth()-1); return [isoDate(x),addDays(d.slice(0,8)+'01',-1)]; }
+      case 'custom': return [st.from||'',st.to||'']; default: return ['','']; } };
+  const base=r=>{ if(st.p&&r.createdBy!==st.p) return false; if(st.hz&&!(r.data.hazards_present||[]).includes(st.hz)) return false; const [a,b]=range(), d=recDate(t,r); if(a&&d<a) return false; if(b&&d>b) return false; return true; };
+  const WHEN=[['any','Any time'],['today','Today'],['yesterday','Yesterday'],['week','This week'],['7','Last 7 days'],['month','This month'],['lastmonth','Last month'],['custom','Choose dates']];
+  const filterBar=t.id==='docs'?'':`<div class="filters2" role="group" aria-label="More filters">
+     ${showPeople?`<label class="f2"><span>${t.id==='ra'||role()!=='management'?'Engineer':'Done by'}</span><select data-f2="p"><option value="">Everyone</option>${people.map(n=>`<option${n===st.p?' selected':''}>${esc(n)}</option>`).join('')}</select></label>`:''}
+     <label class="f2"><span>Date</span><select data-f2="w">${WHEN.map(([v,l])=>`<option value="${v}"${v===st.w?' selected':''}>${l}</option>`).join('')}</select></label>
+     <span class="f2 dates"${st.w==='custom'?'':' hidden'}><label><span>From</span><input type="date" data-f2="from" value="${esc(st.from||'')}"></label><label><span>To</span><input type="date" data-f2="to" value="${esc(st.to||'')}"></label></span>
+     ${hzField?`<label class="f2"><span>Hazard</span><select data-f2="hz"><option value="">Any hazard</option>${hzField.opts.map(o=>`<option${o===st.hz?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`:''}
+     <button type="button" class="linkbtn f2clear" data-f2clear hidden>Clear filters</button></div><p class="showing" aria-live="polite"></p>`;
   const docsBtns=t.id==='docs'&&isMgmt()?`<label class="btn" style="position:relative">${ico('upload')}Upload files<input type="file" multiple data-bulk style="position:absolute;inset:0;opacity:0;cursor:pointer"></label><label class="btn" style="position:relative">${ico('folder')}Upload a folder<input type="file" multiple webkitdirectory data-bulk style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>`:'';
   const actions=`${isMgmt()&&!['docs','learn'].includes(t.id)?`<button class="btn" data-act="csv">${ico('download')}Export CSV</button>`:''}${docsBtns}${canCreate(t)?`<a class="btn primary" href="#/t/${t.id}/new">${ico('plus')}New</a>`:''}`;
   const subtitle=seesAll(t)?plural(recs.length,'record'):`Your records: ${recs.length}`;
   const olderBtn=CLOUD&&Cloud.loadedFrom&&!['docs','learn'].includes(t.id)?`<div class="older no-print"><button class="btn" type="button" data-older>${ico('chevron')}Show records from before ${esc(monthLabel(Cloud.loadedFrom))}</button></div>`:'';
   main.innerHTML=`<div class="page">${pageHead(t,esc(t.name),subtitle,actions,'')}
    ${recs.length?`<div class="toolbar"><label class="search">${ico('search')}<input type="search" placeholder="Search ${esc(t.name.toLowerCase())}" value="${esc(st.q)}" aria-label="Search"></label>
-   ${fopts?`<div class="filters" role="group" aria-label="Filter">${fopts.map(o=>`<button class="fchip" data-f="${esc(o)}" aria-pressed="${st.f===o}">${esc(o)}<span class="n">${recs.filter(r=>match(r,o)).length}</span></button>`).join('')}</div>`:''}</div>
+   ${fopts?`<div class="filters" role="group" aria-label="Filter">${fopts.map(o=>`<button class="fchip" data-f="${esc(o)}" aria-pressed="${st.f===o}">${esc(o)}<span class="n">${recs.filter(r=>match(r,o)).length}</span></button>`).join('')}</div>`:''}</div>${filterBar}
    <table class="tbl"><thead><tr><th>Ref</th>${cols.map(c=>`<th>${esc(c.colLabel||c.label)}</th>`).join('')}${byCol?'<th>By</th>':''}${statusCol?'<th>Status</th>':''}</tr></thead><tbody></tbody></table>
    <div class="empty" id="nomatch" hidden><h2>No matches</h2><p>Try a different search or filter.</p></div>${olderBtn}`
    :`<div class="empty">${ico(t.icon)}<h2>No ${esc(t.name.toLowerCase())} yet</h2><p>${t.id==='docs'?(isMgmt()?'Upload documents and they’ll appear here for everyone.':'Documents from the office will appear here.'):t.id==='learn'&&!isMgmt()?'Learning events from HSEQ will appear here.':'Records you add will be listed here.'}</p>${canCreate(t)?`<a class="btn primary" href="#/t/${t.id}/new">${ico('plus')}New</a>`:''}</div>${olderBtn}`}</div>`;
-  const cb=$('[data-act=csv]',main); if(cb) cb.addEventListener('click',()=>exportCSV(t,recs));
+  let shown=recs; const cb=$('[data-act=csv]',main); if(cb) cb.addEventListener('click',()=>exportCSV(t,shown));
   $$('[data-older]',main).forEach(b=>b.addEventListener('click',async()=>{ b.disabled=true; b.textContent='Loading…'; try{ const n=await Cloud.loadOlder(3); toast(n?`Loaded ${plural(n,'older record')}`:'No older records for those months'); }catch(err){ toast(authMsg(err)); } renderList(t,params); }));
   $$('[data-bulk]',main).forEach(inp=>inp.addEventListener('change',e=>bulkUpload(e.target.files)));
   if(!recs.length) return;
@@ -1302,7 +1325,11 @@ function renderList(t,params){
   const learnBadge=r=>{ if(isMgmt()){ const n=Object.keys(r.acks||{}).length, tot=activeUsers().filter(u=>u.id!==r.uid).length; return badge(`Read by ${n} of ${tot}`,n>=tot?'good':'neutral'); } return r.acks&&r.acks[ME.id]?badge('Read','good'):badge('Not read yet','warn'); };
   const draw=()=>{
     const q=st.q.trim().toLowerCase();
-    const rows=recs.filter(r=>match(r,st.f)&&(!q||(r.ref+' '+(r.createdBy||'')+' '+t.fields.map(f=>toText(f,r.data[f.key])).join(' ')).toLowerCase().includes(q)));
+    const pool=recs.filter(base);
+    const rows=pool.filter(r=>match(r,st.f)&&(!q||(r.ref+' '+(r.createdBy||'')+' '+t.fields.map(f=>toText(f,r.data[f.key])).join(' ')).toLowerCase().includes(q))); shown=rows;
+    $$('.fchip',main).forEach(b=>{ const n=$('.n',b); if(n) n.textContent=pool.filter(r=>match(r,b.dataset.f)).length; });
+    const busy=st.p||st.hz||st.w!=='any'||q||st.f!=='All'; const sh=$('.showing',main); if(sh) sh.textContent=busy?`Showing ${rows.length} of ${plural(recs.length,'record')}`:'';
+    const cl=$('[data-f2clear]',main); if(cl) cl.hidden=!(st.p||st.hz||st.w!=='any');
     tb.innerHTML=rows.map(r=>`<tr data-id="${r.id}"><td class="ref">${esc(r.ref)}${r.sample?'<span class="tag">SAMPLE</span>':''}</td>${cols.map(c=>`<td data-l="${esc(c.colLabel||c.label)}">${cellHTML(c,r.data[c.key])||'<span style="color:#9AA6B2">—</span>'}</td>`).join('')}${byCol?`<td data-l="By">${esc(r.createdBy||'')}</td>`:''}${statusCol?`<td data-l="Status">${(t.id==='learn'?learnBadge(r):statusBadge(t,r))||'<span style="color:#9AA6B2">—</span>'}</td>`:''}</tr>`).join('');
     $('#nomatch').hidden=rows.length>0; $('.tbl',main).hidden=!rows.length;
   };
@@ -1310,6 +1337,11 @@ function renderList(t,params){
   tb.addEventListener('click',e=>{ const tr=e.target.closest('tr[data-id]'); if(tr) location.hash=`#/t/${t.id}/${tr.dataset.id}`; });
   $('input[type=search]',main).addEventListener('input',e=>{st.q=e.target.value;draw();});
   $$('.fchip',main).forEach(b=>b.addEventListener('click',()=>{st.f=b.dataset.f;$$('.fchip',main).forEach(x=>x.setAttribute('aria-pressed',x===b));draw();}));
+  const older=()=>{ const [a]=range(); if(CLOUD&&a&&Cloud.loadedFrom&&a.slice(0,7)<Cloud.loadedFrom){ const sh=$('.showing',main); if(sh) sh.textContent='Loading older records…'; Cloud.ensureFrom(a.slice(0,7)).then(()=>renderList(t,params)).catch(err=>toast(authMsg(err))); return true; } return false; };
+  $$('[data-f2]',main).forEach(el=>el.addEventListener('change',()=>{ const k=el.dataset.f2; st[k]=el.value;
+    if(k==='w'){ $('.dates',main).hidden=st.w!=='custom'; if(st.w==='custom'&&!st.from){ st.from=addDays(today(),-30); st.to=today(); $('[data-f2=from]',main).value=st.from; $('[data-f2=to]',main).value=st.to; } }
+    if(!older()) draw(); }));
+  const clr=$('[data-f2clear]',main); if(clr) clr.addEventListener('click',()=>{ st.p=''; st.hz=''; st.w='any'; st.from=''; st.to=''; renderList(t,params); });
 }
 
 /* ================= safety folder: files, zip import, folder view ================= */
