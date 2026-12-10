@@ -805,6 +805,8 @@ const IQA_FIELDS=[
   X('audit|Poles',{spec:'poles',when:IQA_OH}),
   F('h|Install work at the property and customer experience'),
   X('audit|Customer experience',{spec:'customer'}),
+  F('h|Photos'),
+  X('ph|Photos of the install',{hint:'Add as many as you need. To attach a photo to one question, tap “Add note or photo” beside it.'}),
   F('h|Corrective actions'),
   X('calc|Defects found',{calc:d=>summaryText(summaryOf(TYPES.iqa,d))}),
   F('yn|Any corrective actions?*'),
@@ -1731,7 +1733,7 @@ function auditWidget(wrap,spec,initial){
     return long?`<select data-ans name="${name}" aria-label="${esc(q.t)}"><option value="">Select…</option>${q.o.map(o=>`<option${o===val?' selected':''}>${esc(o)}</option>`).join('')}</select>`
       :`<div class="seg" role="radiogroup" aria-label="${esc(q.t)}">${q.o.map(o=>`<label><input type="radio" data-ans name="${name}" value="${esc(o)}"${o===val?' checked':''}><span>${esc(o)}</span></label>`).join('')}</div>`; };
   const rowHTML=(u,q,x)=>{ x=x||{}; const st=qState(q,x.a), open=st==='bad'||st==='warn'||!!x.c||!!x.p||(x.ph||[]).length||!!(q.photoReq&&q.photoReq.includes(x.a)); const name=`${key}_${u}_${q.k}`;
-    return `<div class="qrow${st?' '+st:''}" data-u="${u}" data-k="${q.k}"${q.show?` data-show="${q.show[0]}|${q.show[1]}"`:''}><div class="qmain"><span class="qt">${esc(q.t)}${q.h?`<small class="qh">${esc(q.h)}</small>`:''}</span><div class="qa">${answerCtl(name,q,x.a)}</div><button type="button" class="qnote" aria-expanded="${open}">${open?'Hide note':'Add note'}</button></div>
+    return `<div class="qrow${st?' '+st:''}" data-u="${u}" data-k="${q.k}"${q.show?` data-show="${q.show[0]}|${q.show[1]}"`:''}><div class="qmain"><span class="qt">${esc(q.t)}${q.h?`<small class="qh">${esc(q.h)}</small>`:''}</span><div class="qa">${answerCtl(name,q,x.a)}</div><button type="button" class="qnote" aria-expanded="${open}">${open?'Hide note':'Add note or photo'}</button></div>
       <div class="qdet"${open?'':' hidden'}><input type="text" class="qc" value="${esc(x.c||'')}" placeholder="Comment" aria-label="Comment">
       ${spec.noPri?'':`<div class="qp"><span>Defect priority</span><div class="seg pri">${['1','2','3'].map(p=>`<label class="p${p}"><input type="radio" name="${name}_p" value="${p}"${x.p===p?' checked':''}><span>${p}</span></label>`).join('')}</div><button type="button" class="qnote qclr">Clear</button></div>`}
       <div class="qph"><span class="hint" style="margin:0">${q.photoReq?'Photo of the certificate or tag (needed unless N/A)':'Picture'}</span><div class="thumbs"></div></div></div></div>`; };
@@ -1750,7 +1752,7 @@ function auditWidget(wrap,spec,initial){
   const cnt=$('.unit-count',wrap);
   if(cnt){ cnt.addEventListener('change',()=>draw(+cnt.value||1)); draw(Math.max(1,units.length||1)); cnt.value=String(units.length); } else draw(1);
   box.addEventListener('click',e=>{
-    const nb=e.target.closest('.qnote:not(.qclr)'); if(nb){ const row=nb.closest('.qrow'), det=$('.qdet',row); det.hidden=!det.hidden; nb.setAttribute('aria-expanded',!det.hidden); nb.textContent=det.hidden?'Add note':'Hide note'; if(!det.hidden){ initPhotos(row); $('.qc',row).focus(); } }
+    const nb=e.target.closest('.qnote:not(.qclr)'); if(nb){ const row=nb.closest('.qrow'), det=$('.qdet',row); det.hidden=!det.hidden; nb.setAttribute('aria-expanded',!det.hidden); nb.textContent=det.hidden?'Add note or photo':'Hide note'; if(!det.hidden){ initPhotos(row); $('.qc',row).focus(); } }
     const cl=e.target.closest('.qclr'); if(cl){ $$('.pri input',cl.closest('.qrow')).forEach(i=>i.checked=false); }
     const gb=e.target.closest('[data-good]'); if(gb){ const el=gb.closest('.audit-unit'), i=+el.dataset.u;
       unitQs(spec,i).forEach(q=>{ if(q.neutral||q.show||q.auto===false) return; const row=el.querySelector(`.qrow[data-k="${q.k}"]`); if(!row||row.querySelector('[data-ans]:checked')||(row.querySelector('select[data-ans]')||{}).value) return; const g=(q.good||['Yes'])[0]; const r=row.querySelector(`input[data-ans][value="${g}"]`); if(r) r.checked=true; else { const s=row.querySelector('select[data-ans]'); if(s) s.value=g; } upd(row); }); applyShow(el); }
@@ -1793,6 +1795,7 @@ async function buildQaXlsx(rec){
         cells.push(['C'+row,qaExcelAnswer(q,a)],['D'+row,x.c||''],['H'+row,x.p||'',!!x.p]);
         if((x.ph||[]).length){ const n0=photos.length+1; x.ph.forEach(src=>photos.push({src,label:`${unitName} - ${q.t}`})); cells.push(['G'+row,x.ph.length===1?`Photo ${n0}`:`Photos ${n0}-${n0+x.ph.length-1}`]); }
         row++; }); }); });
+  (d.photos_of_the_install||[]).forEach(src=>{ if(typeof src==='string'&&src.startsWith('data:image')) photos.push({src,label:'Photo of the install'}); });
   for(const [ref,val,num] of cells) s=setCell(s,ref,val==null?'':val,num);
   for(const [p,txt] of Object.entries(QA_KIT.files)) if(p!=='xl/worksheets/sheet1.xml') put(p,txt);
   put('xl/worksheets/sheet1.xml',s);
