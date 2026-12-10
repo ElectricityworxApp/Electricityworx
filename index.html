@@ -945,9 +945,19 @@ const FB={
     this.A=A; this.U=U; this.S=S; this.cfg=cfg;
     this.app=A.initializeApp(cfg);
     this.auth=U.getAuth(this.app);
-    try{ this.db=S.initializeFirestore(this.app,{ignoreUndefinedProperties:true,localCache:S.persistentLocalCache({tabManager:S.persistentMultipleTabManager()})}); }
-    catch(e){ console.warn('Offline cache unavailable',e); this.db=S.initializeFirestore(this.app,{ignoreUndefinedProperties:true}); }
+    this.db=this.makeDb();
   },
+  makeDb(){ const S=this.S;
+    try{ return S.initializeFirestore(this.app,{ignoreUndefinedProperties:true,localCache:S.persistentLocalCache({tabManager:S.persistentSingleTabManager({})})}); }
+    catch(e){ console.warn('Offline cache unavailable',e); return S.initializeFirestore(this.app,{ignoreUndefinedProperties:true,localCache:S.memoryLocalCache()}); } },
+  /* iPhones and iPads can cut the app's offline database while it sits in the background, and Firebase then shuts its
+     connection down ("The client has already been terminated"). When that happens, start a fresh connection and carry on. */
+  dead(e){ return /terminated|AsyncQueue|Indexed ?D(?:B|atabase)|IndexedDb/i.test(String(e&&(e.message||e))); },
+  revive(){ const now=Date.now(); this._rvT=(this._rvT||[]).filter(t=>now-t<60000); if(!this._rv&&this._rvT.length>=4){ toast('Lost the connection to the database. Close the app fully and open it again.'); return Promise.resolve(); }
+    if(!this._rv) this._rv=(async()=>{ this._rvT.push(Date.now()); console.warn('Reconnecting to the database'); try{ await this.S.terminate(this.db); }catch(e){}
+      this.db=this.makeDb(); this.revived=(this.revived||0)+1; this._rv=null; setTimeout(()=>{ if(this.onRevived) this.onRevived(); },0); })(); return this._rv||Promise.resolve(); },
+  ping(){ if(!this.S||!this.db) return true; try{ this.S.waitForPendingWrites(this.db).catch(()=>{}); return true; }catch(e){ if(this.dead(e)){ this.revive(); return false; } return true; } },
+  async _run(fn){ try{ return await fn(); }catch(e){ if(!this.dead(e)) throw e; await this.revive(); return fn(); } },
   ref(path){ return this.S.doc(this.db,path); },
   onAuth(cb){ return this.U.onAuthStateChanged(this.auth,u=>cb(u?{uid:u.uid,email:u.email}:null)); },
   async signIn(email,pw){ await this.U.signInWithEmailAndPassword(this.auth,email,pw); },
@@ -960,19 +970,21 @@ const FB={
   async changePw(current,next){ const u=this.auth.currentUser; if(!u) throw Object.assign(new Error('Not signed in'),{code:'auth/requires-recent-login'});
     if(current!=null) await this.U.reauthenticateWithCredential(u,this.U.EmailAuthProvider.credential(u.email,current));
     await this.U.updatePassword(u,next); },
-  async get(path){ const s=await this.S.getDoc(this.ref(path)); return s.exists()?s.data():null; },
-  set(path,data,merge){ return this.S.setDoc(this.ref(path),data,merge?{merge:true}:{}); },
-  update(path,data){ return this.S.updateDoc(this.ref(path),data); },
-  del(path){ return this.S.deleteDoc(this.ref(path)); },
-  batch(ops){ const b=this.S.writeBatch(this.db); ops.forEach(([op,path,data])=>op==='del'?b.delete(this.ref(path)):b.set(this.ref(path),data)); return b.commit(); },
+  get(path){ return this._run(async()=>{ const s=await this.S.getDoc(this.ref(path)); return s.exists()?s.data():null; }); },
+  set(path,data,merge){ return this._run(()=>this.S.setDoc(this.ref(path),data,merge?{merge:true}:{})); },
+  update(path,data){ return this._run(()=>this.S.updateDoc(this.ref(path),data)); },
+  del(path){ return this._run(()=>this.S.deleteDoc(this.ref(path))); },
+  batch(ops){ return this._run(()=>{ const b=this.S.writeBatch(this.db); ops.forEach(([op,path,data])=>op==='del'?b.delete(this.ref(path)):b.set(this.ref(path),data)); return b.commit(); }); },
   _q(coll,wh){ return this.S.query(this.S.collection(this.db,coll),...(wh||[]).map(([f,op,v])=>this.S.where(f,op,v))); },
-  listen(coll,wh,cb,err){ return this.S.onSnapshot(this._q(coll,wh),snap=>cb(snap.docChanges().map(c=>({id:c.doc.id,removed:c.type==='removed',data:c.type==='removed'?null:c.doc.data()}))),err); },
-  async query(coll,wh){ const s=await this.S.getDocs(this._q(coll,wh)); return s.docs.map(d=>({id:d.id,data:d.data()})); },
+  listen(coll,wh,cb,err){ const onErr=e=>{ if(this.dead(e)) this.revive(); else if(err) err(e); };
+    try{ return this.S.onSnapshot(this._q(coll,wh),snap=>cb(snap.docChanges().map(c=>({id:c.doc.id,removed:c.type==='removed',data:c.type==='removed'?null:c.doc.data()}))),onErr); }
+    catch(e){ if(!this.dead(e)) throw e; this.revive(); return ()=>{}; } },
+  query(coll,wh){ return this._run(async()=>{ const s=await this.S.getDocs(this._q(coll,wh)); return s.docs.map(d=>({id:d.id,data:d.data()})); }); },
   bytesFromB64(s){ return this.S.Bytes.fromBase64String(s); },
   bytesFromU8(u){ return this.S.Bytes.fromUint8Array(u); },
   bytesToU8(b){ return b.toUint8Array(); },
   bytesToB64(b){ return b.toBase64(); },
-  synced(){ return this.S.waitForPendingWrites(this.db); }
+  synced(){ return this._run(()=>this.S.waitForPendingWrites(this.db)); }
 };
 const AUTH_MSG={'auth/invalid-credential':'That email and password don’t match an account.','auth/wrong-password':'That email and password don’t match an account.','auth/user-not-found':'That email and password don’t match an account.','auth/invalid-email':'Enter a valid email.',
   'auth/too-many-requests':'Too many tries. Wait a few minutes, or reset your password.','auth/network-request-failed':'No connection. You need signal to sign in.','auth/email-already-in-use':'That email already has a login.','auth/weak-password':'Use at least 8 characters.',
@@ -2465,7 +2477,10 @@ Object.assign(Cloud,{
     try{ await FB.load(FIREBASE_CONFIG); }
     catch(e){ console.error(e); main.innerHTML=`<div class="auth"><div class="auth-card"><img src="${LOGO}" alt="Electricityworx – Power, Fibre, EV" class="auth-logo"><h1>Can’t connect</h1><p class="hint" style="margin:0 0 20px">The app needs signal the first time it opens on this device. Check your connection and try again.</p><button class="btn primary" style="width:100%" onclick="location.reload()">Try again</button></div></div>`; return; }
     try{ this.setupDone=!!(await FB.get('meta/setup')); }catch(e){ this.setupDone=true; }
-    window.addEventListener('online',()=>this.sync()); window.addEventListener('offline',()=>this.sync());
+    window.addEventListener('online',()=>{ this.sync(); FB.ping&&FB.ping(); }); window.addEventListener('offline',()=>this.sync());
+    FB.onRevived=()=>{ if(ME&&this.ready){ this.start().then(()=>this.changed()).catch(e=>console.error(e)); } };
+    const wake=()=>{ if(document.visibilityState!=='hidden'&&FB.ping) FB.ping(); };
+    document.addEventListener('visibilitychange',wake); window.addEventListener('pageshow',wake); window.addEventListener('focus',wake);
     FB.onAuth(u=>{ if(this.settingUp) return; this.signedIn(u); });
   },
   async signedIn(u){
