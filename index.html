@@ -464,6 +464,8 @@ button.sg:hover{border-color:var(--blue);color:var(--blue)}
 .qrow.warn .qa input:checked+span{background:var(--warn-bg);color:var(--warn)}
 .qrow.bad .qa select{border-color:var(--bad);color:var(--bad)}
 .qrow.err .qt{color:var(--bad);font-weight:500}
+.qrow.locked .qa,.qrow.locked .qt{opacity:.55}
+.qrow.locked .qa{pointer-events:none}
 .qrow.err[data-why*="comment"] .qc:placeholder-shown{border-color:var(--bad)}
 .qrow.err::after{content:attr(data-why);display:block;color:var(--bad);font-size:14px;margin-top:6px}
 .qph .thumbs{margin-top:6px}
@@ -833,6 +835,7 @@ const IQA_FIELDS=[
   F('s|Country*|Installations NI;Installations GB'),
   F('s|Project*|Stratum;Acorn;Halo;Hazel;Gemini'),
   F('s|Type of install*|Underground;Overhead;Underground and Overhead'),
+  X('yn|Was the customer home?*',{hint:'If not, the questions that need you inside the house are marked N/A.'}),
   F('d|Date install completed'),
   F('t|Address*'),
   Object.assign({},JOB,{req:true}),
@@ -1726,10 +1729,10 @@ const CUSTOMER_Q=[
   {k:'clips',t:'Cable clipped neatly with the correct black clips',o:QYNA},
   {k:'separation',t:'300mm separation achieved for entry point',o:QYNA},
   {k:'blowout',t:'Correct blowout cover and capping used',o:QYNA},
-  {k:'boxes',t:'Are all boxes neatly attached to the wall (including ATA)?',o:QYN},
+  {k:'boxes',t:'Are all boxes neatly attached to the wall (including ATA)?',o:QYNA},
   {k:'voip',t:'Was the VOIP adapter installed to the ATA?',o:QYNA},
-  {k:'splice',t:'Is the splice neatly wrapped?',o:QYN},
-  {k:'eero',t:'Was the main Eero set up and placed in a suitable location?',o:QYN},
+  {k:'splice',t:'Is the splice neatly wrapped?',o:QYNA},
+  {k:'eero',t:'Was the main Eero set up and placed in a suitable location?',o:QYNA},
   {k:'booster',t:'Was the booster set up in a suitable location?',o:QYNA},
   {k:'device',t:'Did the engineer set up at least one device for the customer?',o:QYNA},
   {k:'happy',t:'Was the customer happy with the install and the crew?',o:QYNA},
@@ -1777,6 +1780,7 @@ const EQUIP_Q=[
   {k:'loler_mewp',t:'MEWP: is the LOLER thorough examination in date?',o:QYNA,auto:false,photoReq:['Yes','No'],h:LOLER_H},
   {k:'loler_harness',t:'Harness: is the LOLER inspection in date?',o:QYNA,auto:false,photoReq:['Yes','No'],h:LOLER_H},
   {k:'loler_ladder',t:'Ladder: is the LOLER inspection in date?',o:QYNA,auto:false,photoReq:['Yes','No'],h:LOLER_H}];
+const NEED_HOUSE=['explained','boxes','voip','splice','eero','booster','device','happy'], NOT_HOME='Customer not home';
 const AUDITS={
   equipment:{q:EQUIP_Q,noPri:true},
   certs:{unit:'engineer',max:8,named:true,q:CERT_Q,noPri:true},
@@ -1831,7 +1835,12 @@ function auditWidget(wrap,spec,initial){
     if(st==='bad'||st==='warn'||(q.photoReq&&q.photoReq.includes(a))){ const det=$('.qdet',row); if(det.hidden){ det.hidden=false; const nb=$('.qnote',row); nb.textContent='Hide note'; nb.setAttribute('aria-expanded','true'); initPhotos(row); } } };
   box.addEventListener('change',e=>{ const row=e.target.closest('.qrow'); if(!row) return; if(e.target.matches('[data-ans]')){ upd(row); applyShow(row.closest('.audit-unit')); } row.classList.remove('err'); });
   box.addEventListener('input',e=>{ const row=e.target.closest('.qrow'); if(row) row.classList.remove('err'); if(e.target.classList.contains('uname')) e.target.classList.remove('err'); });
-  return {get:()=>({units:read().map(u=>{ const o={}; for(const k in u) o[k]=u[k]&&typeof u[k]==='object'?Object.assign({},u[k]):u[k]; return o; })}),
+  const lock=(keys,on,note)=>{ $$('.audit-unit',box).forEach(el=>keys.forEach(k=>{ const row=el.querySelector(`.qrow[data-k="${k}"]`); if(!row) return; const was=row.dataset.locked==='1', c=$('.qc',row), sel=row.querySelector('select[data-ans]');
+      if(on&&!was){ row.dataset.locked='1'; const r=row.querySelector('input[data-ans][value="N/A"]'); if(r) r.checked=true; else if(sel) sel.value='N/A';
+        if(c&&!c.value){ c.value=note; row.dataset.autoc='1'; } $$('[data-ans]',row).forEach(i=>i.disabled=true); row.classList.add('locked'); upd(row); row.classList.remove('err'); }
+      else if(!on&&was){ row.dataset.locked=''; $$('[data-ans]',row).forEach(i=>{ i.disabled=false; if(i.type==='radio') i.checked=false; }); if(sel) sel.value='';
+        if(c&&c.value===note) c.value=''; row.dataset.autoc=''; row.classList.remove('locked'); upd(row); } })); };
+  return {lock,get:()=>({units:read().map(u=>{ const o={}; for(const k in u) o[k]=u[k]&&typeof u[k]==='object'?Object.assign({},u[k]):u[k]; return o; })}),
     validate(){ read(); let first=null; $$('.uname',box).forEach(nm=>{ if(!nm.value.trim()){ nm.classList.add('err'); first=first||nm; } }); $$('.qrow',box).forEach(row=>{ if(row.hidden) return; const x=readRow(row), q=unitQs(spec,+row.dataset.u).find(z=>z.k===row.dataset.k); const st=qState(q,x.a);
       const why=!x.a?'Answer this question':(st==='bad'&&!x.c)?'Say what’s wrong in the comment':(st==='bad'&&!x.p&&!spec.noPri)?'Pick a defect priority':(st==='warn'&&!x.c)?'Add a comment':(q.photoReq&&q.photoReq.includes(x.a)&&!(x.ph||[]).length)?'Add a photo of the certificate or tag':'';
       if(why){ row.classList.add('err'); row.dataset.why=why; first=first||row; } }); return first; }};
@@ -2006,6 +2015,7 @@ function renderForm(t,rec,params){
     const cur=collect(form,t);
     $$('[data-calc]',form).forEach(el=>{ el.textContent=cur[el.dataset.calc]||'—'; });
     $$('[data-sugg]',form).forEach(el=>drawSuggestions(el,cur[el.dataset.from]||[],cur[el.dataset.sugg]||''));
+    if(t.id==='iqa'&&W.customer_experience&&W.customer_experience.lock) W.customer_experience.lock(NEED_HOUSE,cur.was_the_customer_home==='No',NOT_HOME);
     t.fields.filter(f=>f.type==='risk').forEach(f=>{ const w=form.querySelector(`[data-key="${f.key}"]`); if(!w) return; const r=riskOf(cur[f.key]); $('.out',w).innerHTML=r?badge(`Score ${r.score}, ${r.band}`,r.tone):'<span class="hint">Score shows here</span>'; });
     $$('.ck-row',form).forEach(row=>{ const c=row.querySelector('input[type=radio]:checked'); row.classList.toggle('is-fail',!!c&&c.value==='fail'); });
     const rc=$('.rachk',form); if(rc){ const ord=String((form.querySelector('[name=job_site_reference]')||{}).value||'').trim().toUpperCase();
@@ -2507,7 +2517,7 @@ async function loadSample(){
     const type=pick(['Underground','Overhead','Underground and Overhead','Overhead']), ug=type!=='Overhead', oh=type!=='Underground';
     const mk=(spec,n)=>({units:Array.from({length:n},(_,i)=>{ const u={}; unitQs(spec,i).forEach(q=>{ if(q.show) return; if(q.neutral){ u[q.k]={a:pick(q.o),c:'',p:'',ph:[]}; return; } const good=q.k==='d_pole'?'No':(q.good||['Yes'])[0]; const bad=q.o.find(o=>qState(q,o)==='bad'); const isBad=bad&&rnd()<.006;
       u[q.k]=isBad?{a:bad,c:'Sample defect note',p:pick(['1','2','2','3','3']),ph:[]}:{a:good,c:'',p:'',ph:[]}; }); return u; })});
-    const d={form_of_corrective_action:'',other_corrective_action:'',date_corrective_action_to_be_taken_by:'',job_site_reference:ord,engineer:ra?ra.createdBy:pick(eng).data.name,second_engineer:rnd()<.5?pick(eng).data.name:'',auditor:'',type_of_install:type,address:`${ri(1,140)} ${pick(streets)}, Sampletown`,mpt_odp:`MPT${ri(100,999)}`,
+    const d={was_the_customer_home:'Yes',form_of_corrective_action:'',other_corrective_action:'',date_corrective_action_to_be_taken_by:'',job_site_reference:ord,engineer:ra?ra.createdBy:pick(eng).data.name,second_engineer:rnd()<.5?pick(eng).data.name:'',auditor:'',type_of_install:type,address:`${ri(1,140)} ${pick(streets)}, Sampletown`,mpt_odp:`MPT${ri(100,999)}`,
       risk_assessment_for_this_job:{ord,found:found.length>0,refs:found.map(r=>r.ref),ids:found.map(r=>r.id)},
       chambers:ug?mk(AUDITS.chambers,ri(1,3)):'',external_work_at_the_property:ug?mk(AUDITS.external,1):'',poles:oh?mk(AUDITS.poles,ri(1,3)):'',customer_experience:mk(AUDITS.customer,1)};
     const who=pick(sup); d.auditor=who.data.name; const sm=summaryOf(TYPES.iqa,d); d.defects_found=summaryText(sm); d.any_corrective_actions=sm.defects?'Yes':'No';
