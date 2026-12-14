@@ -344,6 +344,10 @@ a.stat:hover{background:#F6F9FD}
 .lrow .lr-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit}
 .lrow .lr-main:hover .rt{color:var(--blue)}
 .lrow .btn{flex:none}
+.ckline{display:flex;gap:10px;align-items:flex-start;font-size:16px;margin:0 0 14px;cursor:pointer}
+.ckline input{width:22px;height:22px;flex:none;margin-top:1px}
+.signtbl .sigimg{max-height:44px;max-width:180px}
+.signtbl td{vertical-align:middle}
 .sheet-back{position:fixed;inset:0;background:rgba(20,32,45,.45);z-index:90;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#fff;border-radius:16px 16px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:520px;box-shadow:0 -6px 24px rgba(20,32,45,.18)}
 .sheet h2{margin:0 0 4px;font-size:20px}
@@ -831,6 +835,10 @@ const DEFS=[
 ['rac','Risk Assessment Checks','shield','RAC',[DATE,Object.assign({},JOB,{req:true}),Object.assign(F('rachk|Risk assessment for this job'),{colLabel:'RA uploaded'}),LOC,'emp|Engineer*','ck|Checks|Risk assessment completed before work started;Risk assessment is specific to this site;Hazards on site are covered;Control measures are in place;Everyone on site has been briefed;Correct PPE worn;Signing, lighting and guarding match the assessment;Emergency arrangements known',COM,PH,'s|Result*|Satisfactory;Unsatisfactory'],{status:'result',cols:['date','job_site_reference','engineer','risk_assessment_for_this_job'],kw:'risk assessment check audit h&s'}],
 ['hsa','H&S Site Audits','clipEdit','HSA',[DATE,JOB,LOCR,F('h|Engineers and certificates'),X('audit|Engineers audited',{spec:'certs',hint:''}),F('h|Site equipment'),X('audit|Site equipment',{spec:'equipment'}),F('h|Site checks'),'ck|Site checks|Risk assessment & method statement on site;Permit to dig on site;CAT & Genny used and in calibration;Correct PPE worn;Site signed, guarded and lit;Pedestrian route maintained;Plant & tools in good condition;Welfare facilities available;Spill kit available;Waste stored correctly;Good housekeeping',X('ph|Photo of the signing, lighting and guarding (SLG) set-up*',{hint:'Show the signs, barriers and lights around the works.',minMsg:'Add a photo of the SLG set-up.'}),F('ph|Other photos'),COM,'s|Overall rating*|Good;Satisfactory;Unsatisfactory','ta|Actions agreed'],{status:'overall_rating',cols:['date','location_address','engineers_audited'],kw:'health safety audit h&s site certificates certs coshh slg'}],
 ['docs','Safety Folder','folder','DOC',['t|Title*','t|Folder','f|Files*','ta|Notes'],{cols:['title','folder'],kw:'documents rams policies coshh safety folder'}],
+['tbt','Toolbox Talks','tools','TBT',[DATE,'t|Title*','s|Topic|Safety;Streetworks;Vehicles;Equipment;Quality;Environmental;Other',X('ta|Talk*',{rows:10,hint:'Write the talk the way you’d give it to the crew.'}),'f|Attachments',PH,
+  X('s|Issue to*|All engineers;MEWP-capable engineers;Engineers and supervisors;Chosen people',{def:'All engineers'}),X('people|People*',{when:['issue_to','Chosen people']}),
+  X('s|Status|Active;Closed',{def:'Active',hint:'Closed talks no longer have to be signed.'})],{cols:['date','title','issue_to'],kw:'toolbox talk tbt briefing sign off'}],
+['tbts','Toolbox Talk Sign-offs','check2','TBS',[DATE,'t|Toolbox talk','sig|Signature'],{cols:['date','toolbox_talk']}],
 ['learn','Learning Events','book','LE',[DATE,'t|Title*','s|Category|Safety;Quality;Environmental;Streetworks;Other','ta|What happened*','ta|Lessons learned*',PH,'f|Attachments'],{cols:['date','title','category'],kw:'learning events hseq lessons'}],
 ];
 const TYPES={};
@@ -848,17 +856,24 @@ const COLOR_OF={};
 /* ================= roles ================= */
 const ROLES={engineer:'Engineer',supervisor:'Supervisor',management:'Management'};
 const ROLE_TYPES={
-  engineer:['ra','a55b','a55','vinsp','ladder','docs','learn'],
-  supervisor:['iqa','ist','rac','hsa','ra','a55b','a55','docs','learn'],
-  management:['iqa','ist','rac','hsa','ra','a55b','a55','vinsp','ladder','mewp','docs','learn']
+  engineer:['ra','a55b','a55','vinsp','ladder','docs','tbt','learn'],
+  supervisor:['iqa','ist','rac','hsa','ra','a55b','a55','docs','tbt','learn'],
+  management:['iqa','ist','rac','hsa','ra','a55b','a55','vinsp','ladder','mewp','docs','tbt','learn']
 };
 let ME=null;
 const role=()=>ME?ME.data.role:'';
 const isMgmt=()=>role()==='management';
 function canSee(t){ if(!ME||!t) return false; if(t.id==='mewp') return isMgmt()||!!ME.data.mewp; return ROLE_TYPES[role()].includes(t.id); }
-function canCreate(t){ if(!canSee(t)) return false; if(t.id==='docs'||t.id==='learn') return isMgmt(); return true; }
-function seesAll(t){ return role()!=='engineer'||t.id==='docs'||t.id==='learn'; }
-function visible(t){ return Store.byType(t.id).filter(r=>seesAll(t)||r.uid===ME.id); }
+function canCreate(t){ if(!canSee(t)) return false; if(t.id==='docs'||t.id==='learn'||t.id==='tbt') return isMgmt(); return true; }
+function seesAll(t){ return role()!=='engineer'||t.id==='docs'||t.id==='learn'||t.id==='tbt'; }
+function visible(t){ if(t.id==='tbt'&&!isMgmt()) return Store.byType('tbt').filter(r=>tbtFor(r,ME)||signedTBT(r,ME.id)); return Store.byType(t.id).filter(r=>seesAll(t)||r.uid===ME.id); }
+/* toolbox talks: who has to sign, and who has */
+function tbtFor(r,u){ if(!u||u.data.active===false) return false; const a=r.data.issue_to||'All engineers', rl=u.data.role;
+  return a==='All engineers'?rl==='engineer':a==='MEWP-capable engineers'?rl==='engineer'&&!!u.data.mewp:a==='Engineers and supervisors'?rl==='engineer'||rl==='supervisor':a==='Chosen people'?(r.data.people||[]).includes(u.id):false; }
+function tbtSignoff(r,uid){ return Store.byType('tbts').filter(x=>x.data.tbt===r.id&&x.uid===uid).sort((a,b)=>(a.created||'').localeCompare(b.created||''))[0]; }
+function signedTBT(r,uid){ return !!tbtSignoff(r,uid); }
+function pendingTBTs(){ if(!ME) return []; return Store.byType('tbt').filter(r=>r.data.status!=='Closed'&&tbtFor(r,ME)&&!signedTBT(r,ME.id)).sort((a,b)=>(a.data.date||'').localeCompare(b.data.date||'')); }
+function tbtAudience(r){ return activeUsers().filter(u=>tbtFor(r,u)); }
 function canEdit(r){ return isMgmt()||(!!ME&&r.uid===ME.id); }
 function canDelete(){ return isMgmt(); }
 function users(){ return Store.byType('user'); }
@@ -869,7 +884,7 @@ function menuFor(){
   s.push({sec:'Site',items:['ra','a55b','a55']});
   const daily=['vinsp','ladder','mewp'].filter(id=>canSee(TYPES[id]));
   if(daily.length) s.push({sec:'Equipment checks',items:daily});
-  s.push({sec:'Information',items:['docs','learn']});
+  s.push({sec:'Information',items:['docs','tbt','learn']});
   if(r==='management') s.push({sec:'Management',items:[{label:'Users',icon:'users',to:'#/users'},{label:'Reports',icon:'chart',to:'#/reports'}]});
   return s;
 }
@@ -882,6 +897,7 @@ function raBlockers(){
     out.push({id:'ladder',label:'Ladder check for today',sub:l?`Done today (${l.ref})${l.data.safe_to_use==='No'?'. Marked not safe to use, so don’t use that ladder':''}`:'Check your ladder before today’s first risk assessment.',done:!!l}); }
   if(ME.data.mewp){ const m=Store.byType('mewp').find(r=>r.uid===ME.id&&r.data.date===tdy);
     out.push({id:'mewp',label:'MEWP inspection for today',sub:m?`Done today (${m.ref})`:'You’re set up to use a MEWP, so it has to be checked before today’s risk assessments.',done:!!m}); }
+  pendingTBTs().forEach(r=>out.push({id:'tbt',label:`Toolbox talk: ${r.data.title||r.ref}`,sub:`Issued ${fmtDate(r.data.date)}. Read it and sign it off before your next risk assessment.`,done:false,href:`#/t/tbt/${r.id}?next=ra`,go:'Read and sign'}));
   return out;
 }
 function unreadLearning(){ if(!ME) return []; return Store.byType('learn').filter(r=>!(r.acks&&r.acks[ME.id])&&r.uid!==ME.id); }
@@ -1062,12 +1078,15 @@ const Cloud={
     if(i>=0){ const old=Store.recs[i]; if(!user&&old.updated===r.updated&&old._hyd) return; Store.recs[i]=r; } else Store.recs.push(r);
     if(user&&ME&&id===ME.id) ME=r;
   },
-  listen(name,coll,wh){ let first=true; return new Promise(res=>{ const un=FB.listen(coll,wh,changes=>{ changes.forEach(c=>this.merge(c.id,c.data,name,coll==='users')); if(first){ first=false; res(); } else this.changed(); },err=>{ console.error(name,err); if(first){ first=false; res(); } if(err&&err.code==='permission-denied'&&ME) this.recheck(); }); this.subs.push(un); }); },
+  listen(name,coll,wh,fallback){ let first=true; return new Promise(res=>{ const un=FB.listen(coll,wh,changes=>{ changes.forEach(c=>this.merge(c.id,c.data,name,coll==='users')); if(first){ first=false; res(); } else this.changed(); },err=>{ console.error(name,err);
+      if(err&&err.code==='permission-denied'&&fallback){ this.listen(name,coll,fallback).then(()=>{ if(first){ first=false; res(); } else this.changed(); }); return; } // older security rules
+      if(first){ first=false; res(); } if(err&&err.code==='permission-denied'&&ME) this.recheck(); }); this.subs.push(un); }); },
   async start(){
     this.stop(); const m=monthsBack(LIVE_MONTHS), engineer=role()==='engineer';
     await Promise.all([this.listen('users','users',[]),
       ...(engineer?m.map((k,i)=>this.listen('live'+i,'records',[['uid','==',ME.id],['ym','==',k]])):[this.listen('live','records',[['ym','in',m]])]),
-      this.listen('shared','records',[['type','in',['docs','learn']]])]);
+      this.listen('shared','records',[['type','in',['docs','learn','tbt']]],[['type','in',['docs','learn']]]),
+      this.listen('mysigns','records',[['uid','==',ME.id],['type','==','tbts']])]);
     this.loadedFrom=m[m.length-1]; this.ready=true;
   },
   stop(){ this.subs.forEach(u=>{ try{ u(); }catch(e){} }); this.subs=[]; this.members.clear(); Store.recs=[]; this.ready=false; this.loadedFrom=null; },
@@ -1082,6 +1101,7 @@ const Cloud={
     const c=await this.fetchMonths(ms,role()==='engineer'); this.loadedFrom=ms[ms.length-1]; return c; },
   async ensureFrom(month){ if(!this.loadedFrom||month>=this.loadedFrom) return; const ms=[]; const d=new Date(this.loadedFrom+'-01T12:00:00'); while(true){ d.setMonth(d.getMonth()-1); const k=isoDate(d).slice(0,7); if(k<month) break; ms.push(k); if(ms.length>60) break; }
     await this.fetchMonths(ms,role()==='engineer'); this.loadedFrom=month; },
+  async fetchSignoffs(id){ if(role()==='engineer') return; (await FB.query('records',[['type','==','tbts'],['data.tbt','==',id]])).forEach(d=>this.merge(d.id,d.data,'fetched')); },
   async fetchOrd(ord){ if(!ord||role()==='engineer') return; try{ (await FB.query('records',[['data.job_site_reference','==',ord]])).forEach(d=>this.merge(d.id,d.data,'fetched')); }catch(e){ console.warn(e); } }
 };
 const CloudStore={
@@ -1134,6 +1154,7 @@ function tone(v){ const s=String(v||'').toLowerCase(); for(const k of ['bad','wa
 const badge=(v,tn)=>v?`<span class="badge ${tn||tone(v)}">${esc(v)}</span>`:'';
 function statusBadge(t,r){
   if(t.audit) return auditBadge(t,r);
+  if(t.id==='tbt'){ if(r.data.status==='Closed') return badge('Closed','neutral'); if(isMgmt()){ const aud=tbtAudience(r), n=aud.filter(u=>signedTBT(r,u.id)).length; return badge(`Signed by ${n} of ${aud.length}`,aud.length&&n>=aud.length?'good':'warn'); } const so=tbtSignoff(r,ME.id); return so?badge('Signed','good'):badge('To sign','warn'); }
   if(t.due&&isOverdue(t,r)) return badge('Overdue','bad');
   if(t.status&&r.data[t.status]) return badge(r.data[t.status]);
   const e=expiryOf(t,r); if(e) return badge(e.status);
@@ -1145,6 +1166,7 @@ function toText(f,v){
   switch(f.type){
     case 'd': return fmtDate(v);
     case 'm': return (v||[]).join(', ');
+    case 'people': return (v||[]).map(id=>{ const u=Store.get(id); return u?u.data.name:''; }).filter(Boolean).join(', ');
     case 'ck': { const s=ckStats(v); return s.total?`${s.pass} pass, ${s.fail} fail, ${s.na} N/A`:''; }
     case 'risk': { const r=riskOf(v); return r?`${r.score} (${r.band})`:''; }
     case 'ph': return v.length?plural(v.length,'photo'):'';
@@ -1253,7 +1275,7 @@ function renderHome(){
     starts=startTile('#/t/ra/new','bolt','Risk assessment',due.length?`Do your ${listText(due.map(b=>({vinsp:'vehicle',ladder:'ladder',mewp:'MEWP'})[b.id]))} check${due.length>1?'s':''} first`:'Start one for your next job','primary')
       +startTile('#/t/a55b/new','map','A55 - Blockage','Blocked duct evidence')+startTile('#/t/a55/new','pole','N/A - Defective Pole','Defective pole evidence');
     const mine=Store.byType('ra').filter(x=>x.uid===ME.id&&x.data.date===tdy);
-    blocks=`<section class="block"><h2>Before your risk assessments</h2>${bl.map(b=>`<a class="row" href="${b.done?'#/t/'+b.id:'#/t/'+b.id+'/new'}"><span class="row-ico">${ico(TYPES[b.id].icon)}</span><span class="rm"><span class="rt" style="display:block">${esc(b.label)}</span><span class="rs" style="display:block">${esc(b.sub)}</span></span>${b.done?badge('Done','good'):badge('Due','warn')}</a>`).join('')||'<p class="quiet">Nothing to do first.</p>'}</section>
+    blocks=`<section class="block"><h2>Before your risk assessments</h2>${bl.map(b=>`<a class="row" href="${b.href||(b.done?'#/t/'+b.id:'#/t/'+b.id+'/new')}"><span class="row-ico">${ico(TYPES[b.id].icon)}</span><span class="rm"><span class="rt" style="display:block">${esc(b.label)}</span><span class="rs" style="display:block">${esc(b.sub)}</span></span>${b.done?badge('Done','good'):badge(b.id==='tbt'?'To sign':'Due','warn')}</a>`).join('')||'<p class="quiet">Nothing to do first.</p>'}</section>
       <section class="block"><h2>Your latest checks</h2>${['vinsp','ladder','mewp'].filter(id=>canSee(TYPES[id])).map(id=>{ const t=TYPES[id], lab={vinsp:'Vehicle inspection',ladder:'Ladder check',mewp:'MEWP inspection'}[id];
         const x=Store.byType(id).filter(y=>y.uid===ME.id).sort((a,b)=>(b.data.date||'').localeCompare(a.data.date||'')||(b.created||'').localeCompare(a.created||''))[0];
         return x?`<div class="row lrow"><a class="lr-main" href="#/t/${id}/${x.id}"><span class="row-ico">${ico(t.icon)}</span><span class="rm"><span class="rt" style="display:block">${lab}</span><span class="rs" style="display:block">${esc(fmtDate(x.data.date))}, ${esc(x.ref)}</span></span>${x.data[t.status]==='No'?badge(id==='vinsp'?'Not roadworthy':'Not safe','bad'):''}</a><button type="button" class="btn small" data-pdf="${id}:${x.id}" aria-label="PDF of your latest ${lab.toLowerCase()}">${ico('file')}PDF</button></div>`
@@ -1263,7 +1285,7 @@ function renderHome(){
     starts=startTile('#/t/iqa/new','note','Install quality check','Check an engineer’s install','primary')+startTile('#/t/ist/new','digger','IST inspection','Poles and civils')+startTile('#/t/rac/new','shield','Risk assessment check','On-site check of an RA')+startTile('#/t/hsa/new','clipEdit','H&S site audit','Full site audit');
     const ras=Store.byType('ra').filter(x=>x.data.date===tdy).sort((a,b)=>(b.created||'').localeCompare(a.created||''));
     const mine=Store.recs.filter(x=>['iqa','ist','rac','hsa'].includes(x.type)&&x.uid===ME.id).sort((a,b)=>(b.created||'').localeCompare(a.created||'')).slice(0,6);
-    blocks=`<section class="block"><h2>Risk assessments today</h2>${ras.length?ras.slice(0,8).map(x=>homeRow(TYPES.ra,x,UP(x.data.job_site_reference)||'No ORD number',[x.createdBy,x.data.location_address].filter(Boolean).map(esc).join(', '),'')).join('')+(ras.length>8?`<a class="more" href="#/t/ra">See all ${ras.length}</a>`:''):'<p class="quiet">No risk assessments submitted today yet.</p>'}</section>
+    const tb=pendingTBTs(); blocks=(tb.length?`<section class="block"><h2>Toolbox talks to sign</h2>${tb.map(x=>homeRow(TYPES.tbt,x,x.data.title||x.ref,`Issued ${esc(fmtDate(x.data.date))}`,badge('To sign','warn'))).join('')}</section>`:'')+`<section class="block"><h2>Risk assessments today</h2>${ras.length?ras.slice(0,8).map(x=>homeRow(TYPES.ra,x,UP(x.data.job_site_reference)||'No ORD number',[x.createdBy,x.data.location_address].filter(Boolean).map(esc).join(', '),'')).join('')+(ras.length>8?`<a class="more" href="#/t/ra">See all ${ras.length}</a>`:''):'<p class="quiet">No risk assessments submitted today yet.</p>'}</section>
       <section class="block"><h2>Your recent audits</h2>${mine.length?mine.map(x=>{const t=TYPES[x.type];return homeRow(t,x,recTitle(t,x)||t.name,`${esc(x.ref)}, ${esc(t.name)}, ${esc(fmtDate(recDate(t,x)))}`,statusBadge(t,x));}).join(''):'<p class="quiet">Audits you complete will show here.</p>'}</section>${learnBlock}`;
   } else {
     const mk=tdy.slice(0,7), inMonth=id=>Store.byType(id).filter(x=>recDate(TYPES[id],x).slice(0,7)===mk).length;
@@ -1290,12 +1312,13 @@ function renderList(t,params){
   const byCol=seesAll(t)&&t.id!=='docs';
   let fopts=null;
   if(t.id==='learn') fopts=['All','Not read'];
+  else if(t.id==='tbt') fopts=isMgmt()?['All','Active','Closed']:['All','To sign'];
   else if(t.audit) fopts=['All','No defects','With defects','Priority 1'];
   else if(t.status) fopts=['All',...t.byKey[t.status].opts];
   else if(t.ckField) fopts=['All','With fails'];
   if(seesAll(t)&&!['docs','learn'].includes(t.id)) fopts=(fopts||['All']).concat(['Mine']);
-  const match=(r,f)=>{ if(f==='All') return true; if(f==='Mine') return r.uid===ME.id; if(f==='Not read') return !(r.acks&&r.acks[ME.id]); if(f==='With fails') return ckStats(r.data[t.ckField.key]).fail>0; if(t.audit){ const s=auditSum(r); return f==='No defects'?!s.defects:f==='With defects'?s.defects>0:s.p1>0; } return r.data[t.status]===f; };
-  const statusCol=!!(t.status||t.ckField||t.id==='learn'||t.audit);
+  const match=(r,f)=>{ if(f==='All') return true; if(t.id==='tbt') return f==='Active'?r.data.status!=='Closed':f==='Closed'?r.data.status==='Closed':!signedTBT(r,ME.id)&&r.data.status!=='Closed'; if(f==='Mine') return r.uid===ME.id; if(f==='Not read') return !(r.acks&&r.acks[ME.id]); if(f==='With fails') return ckStats(r.data[t.ckField.key]).fail>0; if(t.audit){ const s=auditSum(r); return f==='No defects'?!s.defects:f==='With defects'?s.defects>0:s.p1>0; } return r.data[t.status]===f; };
+  const statusCol=!!(t.status||t.ckField||t.id==='learn'||t.audit||t.id==='tbt');
   const showPeople=seesAll(t)&&t.id!=='learn', people=showPeople?[...new Set(recs.map(r=>r.createdBy).filter(Boolean))].sort((a,b)=>a.localeCompare(b)):[];
   const hzField=t.id==='ra'?t.byKey.hazards_present:null;
   const range=()=>{ const d=today(); switch(st.w){ case 'today': return [d,d]; case 'yesterday': { const y=addDays(d,-1); return [y,y]; } case 'week': return [weekStart(d),d]; case '7': return [addDays(d,-6),d];
@@ -1521,12 +1544,14 @@ function fieldHTML(f,v,t){
     case 'email': c=`<input type="email" id="${id}" name="${f.key}" value="${esc(val)}" autocapitalize="off">`; break;
     case 'url': c=`<input type="url" id="${id}" name="${f.key}" value="${esc(val)}" placeholder="https://" autocapitalize="off">`; break;
     case 'n': c=`<input type="number" id="${id}" name="${f.key}" value="${esc(val)}" inputmode="decimal" step="any">`; break;
-    case 'ta': c=`<textarea id="${id}" name="${f.key}" rows="${f.draft||f.suggest?6:3}">${esc(val)}</textarea>${f.suggest?`<div class="sugg" data-sugg="${f.key}" data-from="${f.suggest}"></div>`:''}${f.draft?`<button type="button" class="btn small" data-draft="${f.key}" style="margin-top:8px">${ico('edit')}Write it for me</button>`:''}`; break;
+    case 'ta': c=`<textarea id="${id}" name="${f.key}" rows="${f.rows||(f.draft||f.suggest?6:3)}">${esc(val)}</textarea>${f.suggest?`<div class="sugg" data-sugg="${f.key}" data-from="${f.suggest}"></div>`:''}${f.draft?`<button type="button" class="btn small" data-draft="${f.key}" style="margin-top:8px">${ico('edit')}Write it for me</button>`:''}`; break;
     case 'd': c=`<input type="date" id="${id}" name="${f.key}" value="${esc(val)}">`; break;
     case 'tm': c=`<input type="time" id="${id}" name="${f.key}" value="${esc(val)}">`; break;
     case 's': c=`<select id="${id}" name="${f.key}"><option value="">Select…</option>${f.opts.map(o=>`<option${o===val?' selected':''}>${esc(o)}</option>`).join('')}</select>`; break;
     case 'emp': c=`<input type="text" id="${id}" name="${f.key}" value="${esc(val)}" list="emp-list" autocomplete="off" placeholder="Name">`; break;
     case 'calc': c=`<div class="calc" id="${id}" data-calc="${f.key}">${esc(val)||'—'}</div>`; break;
+    case 'people': { const sel=new Set(val||[]), list=activeUsers().filter(u=>u.data.role!=='management').sort((a,b)=>a.data.name.localeCompare(b.data.name));
+      return `<div class="fld full" data-key="${f.key}"${when} role="group" aria-labelledby="${id}_l">${lblNoFor}<div class="chips">${list.map(u=>`<label class="chip"><input type="checkbox" value="${esc(u.id)}"${sel.has(u.id)?' checked':''}><span>${esc(u.data.name)}</span></label>`).join('')||'<p class="hint" style="margin:0">Add engineers under Users first.</p>'}</div><div class="errmsg">Pick at least one person.</div></div>`; }
     case 'm': { const sel=new Set(val||[]); return `<div class="fld full" data-key="${f.key}"${when} role="group" aria-labelledby="${id}_l">${lblNoFor}<div class="chips">${f.opts.map(o=>`<label class="chip"><input type="checkbox" value="${esc(o)}"${sel.has(o)?' checked':''}><span>${esc(o)}</span></label>`).join('')}</div><div class="errmsg">Pick at least one.</div></div>`; }
     case 'yn': return `<div class="fld" data-key="${f.key}"${when} role="group" aria-labelledby="${id}_l">${lblNoFor}<div class="seg">${['Yes','No'].map(o=>`<label><input type="radio" name="${f.key}" value="${o}"${o===val?' checked':''}><span>${o}</span></label>`).join('')}</div><div class="errmsg">Choose Yes or No.</div></div>`;
     case 'ck': {
@@ -1889,7 +1914,7 @@ function collect(form,t){
     if(f.type==='h') continue;
     const w=form.querySelector(`[data-key="${f.key}"]`); if(!w) continue;
     switch(f.type){
-      case 'm': out[f.key]=$$('input:checked',w).map(i=>i.value); break;
+      case 'm': case 'people': out[f.key]=$$('input:checked',w).map(i=>i.value); break;
       case 'yn': out[f.key]=(w.querySelector('input:checked')||{}).value||''; break;
       case 'ck': out[f.key]=f.opts.map((it,i)=>({i:it,r:(w.querySelector(`input[name="${f.key}__${i}"]:checked`)||{}).value||'',c:(w.querySelector(`[name="${f.key}__${i}__c"]`)||{}).value.trim()})); break;
       case 'risk': out[f.key]={l:+$('[name=l]',w).value||0,s:+$('[name=s]',w).value||0}; break;
@@ -1907,7 +1932,7 @@ function renderGate(){
   setTitle('Before your risk assessment');
   const bl=raBlockers();
   main.innerHTML=`<div class="page" style="max-width:720px">${pageHead(TYPES.ra,'Before your risk assessment','These checks have to be done first.','',crumbFor(TYPES.ra))}
-   <div class="card"><ol class="steps">${bl.map(b=>`<li class="${b.done?'done':''}"><span class="step-ico">${b.done?ico('check2'):ico(TYPES[b.id].icon)}</span><span class="rm"><b>${esc(b.label)}</b><span>${esc(b.sub)}</span></span>${b.done?badge('Done','good'):`<a class="btn primary" href="#/t/${b.id}/new?next=ra">Start</a>`}</li>`).join('')}</ol></div></div>`;
+   <div class="card"><ol class="steps">${bl.map(b=>`<li class="${b.done?'done':''}"><span class="step-ico">${b.done?ico('check2'):ico(TYPES[b.id].icon)}</span><span class="rm"><b>${esc(b.label)}</b><span>${esc(b.sub)}</span></span>${b.done?badge('Done','good'):`<a class="btn primary" href="${b.href||`#/t/${b.id}/new?next=ra`}">${b.go||'Start'}</a>`}</li>`).join('')}</ol></div></div>`;
 }
 function renderForm(t,rec,params){
   const isNew=!rec;
@@ -1999,10 +2024,34 @@ function renderView(t,r){
       ack=`<div class="card ack"><h2>Read by ${read.length} of ${others.length}</h2>${not.length?`<p class="hint" style="margin:0 0 6px">Still to read: ${esc(not.map(u=>u.data.name).join(', '))}</p>`:'<p class="hint" style="margin:0">Everyone has read this.</p>'}${read.length?`<p class="hint" style="margin:0">Read: ${read.map(u=>`${esc(u.data.name)} (${esc(fmtDT(acks[u.id]))})`).join(', ')}</p>`:''}</div>`; }
     else ack=acks[ME.id]?`<div class="linked">${ico('check2')}You confirmed you read this on ${esc(fmtDT(acks[ME.id]))}.</div>`:`<div class="card ack"><h2>Have you read this?</h2><p class="hint" style="margin:0 0 12px">Confirm you’ve read and understood this learning event.</p><button class="btn primary" data-act="ack">${ico('check2')}I’ve read and understood this</button></div>`;
   }
+  if(t.id==='tbt'){
+    if(isMgmt()||role()==='supervisor') ack=`<div class="card ack" id="tbtsign"><h2>Sign-offs</h2><p class="hint" style="margin:0">Loading…</p></div>`;
+    if(tbtFor(r,ME)||signedTBT(r,ME.id)){ const so=tbtSignoff(r,ME.id);
+      ack=(so?`<div class="linked">${ico('check2')}You signed this off on ${esc(fmtDT(so.created))}.</div>`
+        :r.data.status==='Closed'?`<div class="linked">This toolbox talk is closed, so it doesn’t need signing.</div>`
+        :`<div class="card ack"><h2>Sign this off</h2><p class="hint" style="margin:0 0 12px">Read the talk above, then sign to confirm you understand it. You need to do this before your next risk assessment.</p>
+           <form novalidate id="tbtform"><label class="ckline"><input type="checkbox" id="tbt_ok"><span>I’ve read and understood this toolbox talk</span></label>${fieldHTML(F('sig|Your signature*'),'')}<p class="auth-err" role="alert"></p><button class="btn primary" type="submit">${ico('check2')}Sign off</button></form></div>`)+(ack||''); }
+  }
   main.innerHTML=`<div class="page">${pageHead(t,esc(r.ref)+(r.sample?'<span class="tag">SAMPLE</span>':''),`${esc(t.name)}${stb?' &nbsp;'+stb:''}`,actions,crumbFor(t))}
    <div class="card"><div class="dl">${body}</div><div class="meta">Created ${fmtDT(r.created)}${r.createdBy?' by '+esc(r.createdBy):''}. Updated ${fmtDT(r.updated)}${r.updatedBy&&r.updatedBy!==r.createdBy?' by '+esc(r.updatedBy):''}.</div></div>${ack}</div>`;
   $('[data-act=print]',main).addEventListener('click',()=>window.print());
   const pb=$('[data-act=pdf]',main); if(pb) pb.addEventListener('click',()=>makePDF(t,r,pb));
+  const tf=$('#tbtform',main); if(tf){ const sw=sigWidget($('[data-key=your_signature]',tf),'');
+    tf.addEventListener('submit',async e=>{ e.preventDefault(); const er=$('.auth-err',tf), sig=sw.get();
+      if(!$('#tbt_ok').checked){ er.textContent='Tick the box to confirm you’ve read and understood it.'; return; } if(!sig){ er.textContent='Add your signature.'; return; }
+      const btn=$('button[type=submit]',tf); btn.disabled=true; const T=TYPES.tbts, now=new Date().toISOString();
+      const so={id:uid(),type:'tbts',ref:nextRef(T),created:now,uid:ME.id,createdBy:ME.data.name,data:{date:today(),toolbox_talk:r.data.title||r.ref,tbt:r.id,signature:sig}};
+      try{ await Store.save(so); if(CLOUD) bumpSeq(T,so.ref); }catch(err){ btn.disabled=false; er.textContent='Couldn’t save your sign-off: '+authMsg(err); return; }
+      toast('Signed off. Thanks'); renderSide();
+      if(/[?&]next=ra/.test(location.hash)){ location.hash=raBlockers().some(b=>!b.done)?'#/t/ra/new':'#/t/ra/new'; } else renderView(t,r); }); }
+  if($('#tbtsign',main)) (async()=>{ const box=$('#tbtsign',main);
+    try{ if(CLOUD) await Cloud.fetchSignoffs(r.id); }catch(err){ console.warn(err); }
+    const aud=tbtAudience(r), signs=Store.byType('tbts').filter(x=>x.data.tbt===r.id); for(const x of signs){ try{ if(Store.hydrate) await Store.hydrate(x); }catch(e){} }
+    if(!box.isConnected) return;
+    const by=new Map(); signs.sort((a,b)=>(a.created||'').localeCompare(b.created||'')).forEach(x=>{ if(!by.has(x.uid)) by.set(x.uid,x); });
+    const not=aud.filter(u=>!by.has(u.id));
+    box.innerHTML=`<h2>Signed by ${[...by.keys()].filter(id=>aud.some(u=>u.id===id)).length} of ${aud.length}</h2>${not.length&&r.data.status!=='Closed'?`<p class="hint" style="margin:0 0 10px">Still to sign: ${esc(not.map(u=>u.data.name).join(', '))}</p>`:''}
+      ${by.size?`<table class="rtbl signtbl"><thead><tr><th>Name</th><th>Signed</th><th>Signature</th></tr></thead><tbody>${[...by.values()].map(x=>`<tr><td>${esc(x.createdBy)}</td><td>${esc(fmtDT(x.created))}</td><td>${typeof x.data.signature==='string'&&x.data.signature.startsWith('data:')?`<img class="sigimg" src="${x.data.signature}" alt="Signature of ${esc(x.createdBy)}">`:'Signed'}</td></tr>`).join('')}</tbody></table>`:'<p class="hint" style="margin:0">Nobody has signed this yet.</p>'}`; })();
   const ab=$('[data-act=ack]',main); if(ab) ab.addEventListener('click',async()=>{ r.acks=Object.assign({},r.acks,{[ME.id]:new Date().toISOString()}); await Store.save(r); toast('Thanks, marked as read'); renderSide(); renderView(t,r); });
   const xb=$('[data-act=xlsx]',main); if(xb) xb.addEventListener('click',async()=>{ xb.disabled=true; try{ const blob=await buildA55Xlsx(r); download(a55FileName(r),blob); toast('A55 spreadsheet downloaded'); }catch(err){ console.error(err); toast('Couldn’t make the spreadsheet: '+err.message); } xb.disabled=false; });
   const qb=$('[data-act=qaxlsx]',main); if(qb) qb.addEventListener('click',async()=>{ qb.disabled=true; try{ download(qaFileName(r),await buildQaXlsx(r)); toast('Audit spreadsheet downloaded'); }catch(err){ console.error(err); toast('Couldn’t make the spreadsheet: '+err.message); } qb.disabled=false; });
@@ -2030,6 +2079,7 @@ function valueHTML(f,v){
     case 'f': return `<div class="files">${v.map(x=>`<button type="button" class="file" data-fopen="${fileKey(x)}">${ico('clip')}<span class="nm">${esc(x.name)}</span><span class="hint" style="margin:0">${fmtSize(x.size)}</span>${ico('download')}</button>`).join('')}</div>`;
     case 'sig': return `<img class="sigimg" src="${v}" alt="Signature">`;
     case 'm': return esc(v.join(', '));
+    case 'people': return esc(toText(f,v));
     case 'lines': return `<table class="mini">${v.map(x=>`<tr><td>${esc(x.item)}</td><td style="text-align:right;white-space:nowrap">${esc(x.qty)} ${esc(x.unit)}</td></tr>`).join('')}</table>`;
     case 'url': return `<a href="${esc(/^https?:/i.test(v)?v:'https://'+v)}" target="_blank" rel="noopener">${esc(v)}</a>`;
     case 'email': return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
@@ -2393,6 +2443,7 @@ async function loadSample(){
         case 'n': d[k]=String(ri(1,40)); break;
         case 's': d[k]=pick(f.opts); break;
         case 'm': d[k]=f.opts.filter(()=>rnd()<.25); break;
+        case 'people': d[k]=[]; break;
         case 'yn': d[k]=rnd()<.85?'Yes':'No'; break;
         case 'ck': d[k]=f.opts.map(o=>{const x=rnd();return {i:o,r:x<.88?'pass':x<.95?'fail':'na',c:x>=.88&&x<.95?'Sample note':''};}); break;
         case 'risk': d[k]={l:ri(1,3),s:ri(1,4)}; break;
@@ -2624,6 +2675,14 @@ async function recordPDF(t,r){
     if(f.type==='f'){ kv(f.label,(v||[]).map(x=>x.name).join(', ')); continue; }
     kv(f.label,toText(f,v),f.type==='s'&&v&&tone(v)==='bad'?PC.bad:PC.text);
   }
+  if(t.id==='tbt'){ try{ if(CLOUD&&role()!=='engineer') await Cloud.fetchSignoffs(r.id); }catch(e){}
+    const aud=tbtAudience(r), signs=Store.byType('tbts').filter(x=>x.data.tbt===r.id).sort((a,b)=>(a.created||'').localeCompare(b.created||'')), by=new Map(); signs.forEach(x=>{ if(!by.has(x.uid)) by.set(x.uid,x); });
+    section(`Sign-off register (${by.size} of ${aud.length} signed)`);
+    for(const x of by.values()){ try{ if(Store.hydrate) await Store.hydrate(x); }catch(e){}
+      d.room(48); d.hline(M,d.W-M,d.y,PC.line); d.y-=14; d.text(M,d.y,winAnsi(x.createdBy||''),'b',10); d.text(M+190,d.y,winAnsi(fmtDT(x.created)),'r',10,PC.muted);
+      const sg=x.data.signature; if(typeof sg==='string'&&sg.startsWith('data:')){ try{ const j=await toJpeg(sg), ii=d.addImage(j), h=34, w=Math.min(170,h*j.w/j.h); d.image(ii,d.W-M-w,d.y-h+12,w,h); }catch(e){} }
+      d.y-=30; }
+    const not=aud.filter(u=>!by.has(u.id)); if(not.length&&role()!=='engineer') kv('Not signed yet',not.map(u=>u.data.name).join(', '),PC.bad); }
   if(photos.length){
     if(d.y<d.M+300) d.newPage(); section('Photos');
     const cw=(W-14)/2, maxH=210; let colI=0, rowH=0, rowTop=d.y;

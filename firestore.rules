@@ -8,9 +8,9 @@ service cloud.firestore {
     function active() { return signedIn() && exists(userPath(request.auth.uid)) && me().active == true; }
     function mgmt() { return active() && me().role == 'management'; }
     function staff() { return active() && me().role in ['management', 'supervisor']; }
-    function shared(t) { return t in ['docs', 'learn']; }
+    function shared(t) { return t in ['docs', 'learn', 'tbt']; }
     function canCreate(t) {
-      return t in ['ra', 'a55b', 'a55', 'vinsp', 'ladder']
+      return t in ['ra', 'a55b', 'a55', 'vinsp', 'ladder', 'tbts']
         || (t == 'mewp' && (me().role == 'management' || me().get('mewp', false) == true))
         || (t in ['iqa', 'ist', 'rac', 'hsa'] && staff())
         || (shared(t) && mgmt());
