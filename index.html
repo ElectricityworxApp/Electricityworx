@@ -1902,6 +1902,83 @@ async function buildQaXlsx(rec){
   }
   return zipStore([...out.entries()]);
 }
+/* ---------- Excel download for a single record (built from scratch, no template) ---------- */
+const XLSX_TYPES={hsa:'Site audit'};
+const XL_STYLES=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="6"><font><sz val="11"/><color rgb="FF14213A"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="16"/><color rgb="FF0B2A5C"/><name val="Calibri"/><family val="2"/></font><font><sz val="10"/><color rgb="FF56637C"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FF14213A"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FF0B2A5C"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B2A5C"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8F1FB"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDF2E3"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFBDEDE"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF0C7"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD5DEEB"/></left><right style="thin"><color rgb="FFD5DEEB"/></right><top style="thin"><color rgb="FFD5DEEB"/></top><bottom style="thin"><color rgb="FFD5DEEB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="4" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="5" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="3" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="3" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="bottom"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+async function buildRecXlsx(t,r){
+  if(Store.hydrate) await Store.hydrate(r);
+  const d=r.data||{}, enc=new TextEncoder(), out=new Map(), put=(p,v)=>out.set(p,typeof v==='string'?enc.encode(v):v);
+  const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships', MAIN='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const RELS=x=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${x.join('')}</Relationships>`;
+  const S={title:1,sub:2,lbl:3,val:4,sec:5,th:6,td:7,good:8,bad:9,warn:10,unit:11};
+  const W={A:34,B:30,C:14,D:42,E:16}, COLS='ABCDE';
+  const span=(a,b)=>COLS.slice(COLS.indexOf(a),COLS.indexOf(b)+1).split('').reduce((n,c)=>n+W[c],0);
+  const lines=(v,w)=>String(v==null?'':v).split('\n').reduce((n,p)=>n+Math.max(1,Math.ceil(p.length/(w*1.08))),0);
+  const rows=[], merges=[]; let n=0;
+  const cellXml=(ref,v,st)=>v==null||v===''?`<c r="${ref}"${st?` s="${st}"`:''}/>`:`<c r="${ref}"${st?` s="${st}"`:''} t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`;
+  // cells: [fromCol,toCol,value,style]
+  const row=(cells,fixed)=>{ n++; let ht=1; const xs=[];
+    cells.forEach(([a,b,v,st])=>{ const i0=COLS.indexOf(a), i1=COLS.indexOf(b); xs.push(cellXml(a+n,v,st)); for(let i=i0+1;i<=i1;i++) xs.push(cellXml(COLS[i]+n,'',st)); if(i1>i0) merges.push(`${a}${n}:${b}${n}`); ht=Math.max(ht,lines(v,span(a,b))); });
+    rows.push(`<row r="${n}" ht="${fixed||Math.round(ht*15+4)}" customHeight="1">${xs.join('')}</row>`); };
+  const gap=()=>{ n++; rows.push(`<row r="${n}" ht="8" customHeight="1"/>`); };
+  const toneS=tn=>tn==='good'?S.good:tn==='bad'?S.bad:tn==='warn'?S.warn:S.td;
+  const kv=(label,value,st)=>row([['A','A',label,S.lbl],['B','E',value===''||value==null?'-':value,st||S.val]]);
+  const section=x=>{ gap(); row([['A','E',x,S.sec]],22); };
+  const head=(a,b,c,e)=>row([['A','B',a,S.th],['C','C',b,S.th],['D','D',c,S.th],['E','E',e,S.th]],20);
+  const qrow=(q,ans,tn,comment,ph)=>row([['A','B',q,S.td],['C','C',ans||'-',ans?toneS(tn):S.td],['D','D',comment||'',S.td],['E','E',ph||'',S.td]]);
+  const photos=[]; const addPhotos=(list,cap)=>{ const n0=photos.length+1; (list||[]).forEach(src=>{ if(typeof src==='string'&&src.startsWith('data:image')) photos.push({src,cap}); }); const k=photos.length-n0+1; return k<1?'':k===1?`Photo ${n0}`:`Photos ${n0}-${n0+k-1}`; };
+  row([['A','E',t.name.replace(/s$/,''),S.title]],26);
+  row([['A','E',[Settings.division,r.ref].filter(Boolean).join(', '),S.sub]]);
+  row([['A','E',`${r.createdBy||''}${r.created?', '+fmtDT(r.created):''}`,S.sub]]);
+  const st0=t.status&&d[t.status]; if(st0){ gap(); kv(t.byKey[t.status].label.replace(/\?$/,''),st0,toneS(tone(st0))); }
+  gap();
+  for(const f of t.fields){
+    if(f.staff&&role()==='engineer') continue;
+    if(f.when&&![].concat(f.when[1]).includes(d[f.when[0]])) continue;
+    if(f.type==='h'){ section(f.label); continue; }
+    const v=d[f.key];
+    if(f.type==='ph'){ const p=addPhotos(v,f.label); kv(f.label,p?`${p} (see the Photos sheet)`:'None'); continue; }
+    if(f.type==='ck'){ if(!t.fields.some(x=>x.type==='h'&&x.label===f.label)) section(f.label); head('Check','Result','Comment',''); (v||[]).forEach(x=>qrow(x.i,x.r==='pass'?'Pass':x.r==='fail'?'Fail':x.r==='na'?'N/A':'',x.r==='pass'?'good':x.r==='fail'?'bad':'neutral',x.c,'')); continue; }
+    if(f.type==='audit'){ const spec=AUDITS[f.spec]; if(!v||!v.units) continue;
+      v.units.forEach((u,i)=>{ if(spec.unit){ if(i) gap(); row([['A','E',unitLabel(spec,u,i),S.unit]],20); }
+        if(!spec.unit&&!i||spec.unit) head('Question','Answer','Comment','Photos');
+        unitQs(spec,i).forEach(q=>{ if(q.show&&(u[q.show[0]]||{}).a!==q.show[1]) return; const x=u[q.k]||{};
+          qrow(q.t,x.a,qState(q,x.a),[x.p?`Priority ${x.p}`:'',x.c||''].filter(Boolean).join(': '),addPhotos(x.ph,`${spec.unit?unitLabel(spec,u,i)+': ':''}${q.t}`)); }); });
+      continue; }
+    if(f.type==='sig'){ kv(f.label,v?'Signed':''); continue; }
+    if(f.type==='f'){ kv(f.label,(v||[]).map(x=>x.name).join(', ')); continue; }
+    kv(f.label,toText(f,v),f.type==='s'&&v?toneS(tone(v)):S.val);
+  }
+  const sheetName=(XLSX_TYPES[t.id]||t.name).replace(/[\[\]:*?\/\\]/g,' ').slice(0,31);
+  const ws=(data,extra,cols)=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${MAIN}" xmlns:r="${REL}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${data}</sheetData>${extra}</worksheet>`;
+  put('xl/worksheets/sheet1.xml',ws(rows.join(''),`${merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:''}<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>`,
+    COLS.split('').map((c,i)=>`<col min="${i+1}" max="${i+1}" width="${W[c]}" customWidth="1"/>`).join('')));
+  const sheets=[`<sheet name="${xmlEsc(sheetName)}" sheetId="1" r:id="rId1"/>`], wbRels=[`<Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/>`];
+  const ct=['<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>','<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>','<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'];
+  if(photos.length){
+    let px='', dr=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">`, drRels=[], rr=1;
+    for(let i=0;i<photos.length;i++){ const p=photos[i], ext=/^data:image\/png/.test(p.src)?'png':'jpeg';
+      px+=`<row r="${rr}"><c r="A${rr}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(`Photo ${i+1}: ${p.cap}`)}</t></is></c></row>`;
+      put(`xl/media/photo${i+1}.${ext}`,dataUrlBytes(p.src)); drRels.push(`<Relationship Id="rId${i+1}" Type="${REL}/image" Target="../media/photo${i+1}.${ext}"/>`);
+      const z=await imgSize(p.src), [cx,cy]=fit(z.w,z.h,4572000,3429000);
+      dr+=picXml(i+2,`rId${i+1}`,[0,0,rr,0],cx,cy); rr+=Math.ceil(cy/190500)+2; }
+    dr+='</xdr:wsDr>';
+    put('xl/worksheets/sheet2.xml',ws(px,'<pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><drawing r:id="rId1"/>','<col min="1" max="1" width="100" customWidth="1"/>'));
+    put('xl/worksheets/_rels/sheet2.xml.rels',RELS([`<Relationship Id="rId1" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/>`]));
+    put('xl/drawings/drawing1.xml',dr); put('xl/drawings/_rels/drawing1.xml.rels',RELS(drRels));
+    sheets.push('<sheet name="Photos" sheetId="2" r:id="rId2"/>'); wbRels.push(`<Relationship Id="rId2" Type="${REL}/worksheet" Target="worksheets/sheet2.xml"/>`);
+    ct.push('<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>','<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>');
+  }
+  wbRels.push(`<Relationship Id="rId9" Type="${REL}/styles" Target="styles.xml"/>`);
+  put('[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/>${ct.join('')}</Types>`);
+  put('_rels/.rels',RELS([`<Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/>`]));
+  put('xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="${MAIN}" xmlns:r="${REL}"><bookViews><workbookView/></bookViews><sheets>${sheets.join('')}</sheets></workbook>`);
+  put('xl/_rels/workbook.xml.rels',RELS(wbRels));
+  put('xl/styles.xml',XL_STYLES);
+  return zipStore([...out.entries()]);
+}
+const recXlsxName=(t,r)=>fileSafe(`${XLSX_TYPES[t.id]||t.name} - ${[r.data.location_address||r.data.address,UP(r.data.job_site_reference),fmtDate(r.data.date)].filter(Boolean).join(' ')||r.ref}`)+'.xlsx';
 const qaFileName=r=>fileSafe(`Quality audit - ${[r.data.address,UP(r.data.job_site_reference)||r.ref].filter(Boolean).join(' ')}`)+'.xlsx';
 
 /* ================= IST and risk assessment lookup widgets ================= */
@@ -2067,7 +2144,7 @@ function renderForm(t,rec,params){
 function renderView(t,r){
   if(!canSee(t)||(!seesAll(t)&&r.uid!==ME.id)) return noAccess();
   setTitle(r.ref);
-  const actions=`${canEdit(r)?`<a class="btn" href="#/t/${t.id}/${r.id}/edit">${ico('edit')}Edit</a>`:''}<button class="btn" data-act="print">${ico('print')}Print</button>${t.id!=='docs'?`<button class="btn" data-act="pdf">${ico('file')}PDF</button>`:''}${A55_EXPORTS[t.id]?`<button class="btn primary" data-act="xlsx">${ico('download')}A55 spreadsheet</button>`:''}${t.id==='iqa'?`<button class="btn primary" data-act="qaxlsx">${ico('download')}Audit spreadsheet</button>`:''}${t.fields.some(f=>f.type==='ph'&&(r.data[f.key]||[]).length)?`<button class="btn" data-act="photos">${ico('download')}Download photos</button>`:''}${canDelete(r)?`<button class="btn danger" data-act="del">${ico('trash')}Delete</button>`:''}`;
+  const actions=`${canEdit(r)?`<a class="btn" href="#/t/${t.id}/${r.id}/edit">${ico('edit')}Edit</a>`:''}<button class="btn" data-act="print">${ico('print')}Print</button>${t.id!=='docs'?`<button class="btn" data-act="pdf">${ico('file')}PDF</button>`:''}${A55_EXPORTS[t.id]?`<button class="btn primary" data-act="xlsx">${ico('download')}A55 spreadsheet</button>`:''}${t.id==='iqa'?`<button class="btn primary" data-act="qaxlsx">${ico('download')}Audit spreadsheet</button>`:''}${XLSX_TYPES[t.id]?`<button class="btn primary" data-act="recxlsx">${ico('download')}Excel</button>`:''}${t.fields.some(f=>f.type==='ph'&&(r.data[f.key]||[]).length)?`<button class="btn" data-act="photos">${ico('download')}Download photos</button>`:''}${canDelete(r)?`<button class="btn danger" data-act="del">${ico('trash')}Delete</button>`:''}`;
   let body='';
   t.fields.forEach(f=>{
     if(f.staff&&role()==='engineer') return;
@@ -2114,6 +2191,7 @@ function renderView(t,r){
       ${by.size?`<table class="rtbl signtbl"><thead><tr><th>Name</th><th>Signed</th><th>Signature</th></tr></thead><tbody>${[...by.values()].map(x=>`<tr><td>${esc(x.createdBy)}</td><td>${esc(fmtDT(x.created))}</td><td>${typeof x.data.signature==='string'&&x.data.signature.startsWith('data:')?`<img class="sigimg" src="${x.data.signature}" alt="Signature of ${esc(x.createdBy)}">`:'Signed'}</td></tr>`).join('')}</tbody></table>`:'<p class="hint" style="margin:0">Nobody has signed this yet.</p>'}`; })();
   const ab=$('[data-act=ack]',main); if(ab) ab.addEventListener('click',async()=>{ r.acks=Object.assign({},r.acks,{[ME.id]:new Date().toISOString()}); await Store.save(r); toast('Thanks, marked as read'); renderSide(); renderView(t,r); });
   const xb=$('[data-act=xlsx]',main); if(xb) xb.addEventListener('click',async()=>{ xb.disabled=true; try{ const blob=await buildA55Xlsx(r); download(a55FileName(r),blob); toast('A55 spreadsheet downloaded'); }catch(err){ console.error(err); toast('Couldn’t make the spreadsheet: '+err.message); } xb.disabled=false; });
+  const rxb=$('[data-act=recxlsx]',main); if(rxb) rxb.addEventListener('click',async()=>{ rxb.disabled=true; try{ download(recXlsxName(t,r),await buildRecXlsx(t,r)); toast('Excel file downloaded'); }catch(err){ console.error(err); toast('Couldn’t make the Excel file: '+err.message); } rxb.disabled=false; });
   const qb=$('[data-act=qaxlsx]',main); if(qb) qb.addEventListener('click',async()=>{ qb.disabled=true; try{ download(qaFileName(r),await buildQaXlsx(r)); toast('Audit spreadsheet downloaded'); }catch(err){ console.error(err); toast('Couldn’t make the spreadsheet: '+err.message); } qb.disabled=false; });
   const dp=$('[data-act=photos]',main); if(dp) dp.addEventListener('click',async()=>{
     const base=(r.data.structure_number||r.data.job_site_reference||recTitle(t,r)||r.ref).replace(/[^A-Za-z0-9 _.-]+/g,' ').trim();
